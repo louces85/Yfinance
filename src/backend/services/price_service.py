@@ -224,7 +224,8 @@ class PriceService:
             self._repo.save_price(ticker, price)
             return price
 
-        # yfinance também falhou — usa preço cacheado
+        # yfinance também falhou — marca (provável ticker desabilitado na B3) e usa preço cacheado
+        self._repo.mark_prices_failed([ticker])
         cached = self.get_from_json(ticker)
         if cached is not None and cached > 0:
             print(f"          [{ticker}] usando preço cacheado R${cached:.2f}")

@@ -283,6 +283,8 @@ df = yfinance.Ticker(f"{ticker}.SA").history(period="6mo")
       Se nunca houve preço salvo → retorna None → ticker excluído do decision_stocks
 ```
 
+**Marca de falha dupla:** quando Google **e** yfinance falham, `repo.mark_prices_failed([ticker])` grava `fetch_failed: true` + `fetch_failed_at` na entrada do `stock_prices.json` (preserva `price_now` e `last_updated`; cria entrada com `price_now: null` se não existir). `save_price`/`save_prices_batch` reescrevem a entrada e limpam a marca. Chamado por `PriceService.update()` e pelo fetch em lote do `portfolio_service`. Exposto como `price_unavailable` em `/api/decision` e `/api/portfolio` → ícone ⚠ no frontend ("provavelmente desabilitado da B3").
+
 **Logs gerados durante fallback:**
 ```
 [TICKER] tentativa 1/3 falhou (price block not found) — aguardando 1.0s

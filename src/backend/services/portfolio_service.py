@@ -291,13 +291,20 @@ def load() -> dict:
         # Um único write em disco com todos os preços novos
         repo.save_prices_batch(fetched)
 
+        # Google e yfinance falharam — provável ticker desabilitado na B3
+        failed = [t for t, p in fetched.items() if not (p and p > 0)]
+        repo.mark_prices_failed(failed)
+
         # Atualiza cache local para não reler o arquivo
         for t, p in fetched.items():
             if p and p > 0:
                 all_prices[t] = {"price_now": p}
+            else:
+                all_prices[t] = dict(all_prices.get(t) or {}, fetch_failed=True)
 
     # ── Preços finais — do cache em memória (zero I/O adicional) ──
     prices_cache = {t: (all_prices.get(t) or {}).get("price_now") for t in tickers_needed}
+    price_unavailable = {t for t in tickers_needed if (all_prices.get(t) or {}).get("fetch_failed")}
 
     positions       = []
     total_investido = 0.0
@@ -399,6 +406,7 @@ def load() -> dict:
                 "unified_rank":      forced_unified_rank,
             }
 
+        position["price_unavailable"] = ticker in price_unavailable
         positions.append(position)
         total_investido += total_inv
         total_atual     += valor_atual  # já recalculado com preço do cache
@@ -453,6 +461,7 @@ def load() -> dict:
             "dy_real":         dy_real,
             "dy_on_cost":      dy_on_cost,
             "dividends_sum_12m": round(div_sum12, 4) if div_sum12 else None,
+            "price_unavailable": ticker in price_unavailable,
         })
         fii_total_investido += total_inv
         fii_total_atual     += valor_atual

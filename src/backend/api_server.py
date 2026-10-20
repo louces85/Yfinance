@@ -110,6 +110,11 @@ def decision():
     except Exception:
         pass  # monitoring indisponível: retorna só decision normalmente
 
+    # Google Finance e yfinance falharam na última tentativa → provável ticker desabilitado na B3
+    prices = repo.get_all_prices()
+    for s in data.get("stocks", []):
+        s["price_unavailable"] = bool((prices.get(s["ticker"]) or {}).get("fetch_failed"))
+
     return jsonify(data)
 
 

@@ -86,6 +86,9 @@ SKELETONS = {
                     "price_now":    "float - último preço válido lido",
                     "last_updated": "ISO8601 datetime da última leitura bem-sucedida",
                     "source":       "string - fonte do preço (google_finance)",
+                    "fetch_failed": ("bool (opcional) - Google Finance e yfinance falharam na última "
+                                     "tentativa; ticker provavelmente desabilitado na B3"),
+                    "fetch_failed_at": "ISO8601 datetime (opcional) - quando a falha foi registrada",
                 }
             },
         },
@@ -338,6 +341,26 @@ def save_prices_batch(updates: dict) -> None:
                 "source":       "google_finance",
             }
     data["last_updated"] = now
+    _save(PATHS["prices"], data)
+
+
+def mark_prices_failed(tickers: List[str]) -> None:
+    """
+    Marca tickers cujo preço não veio nem do Google Finance nem do yfinance
+    (provavelmente desabilitados na B3). Preserva o último preço válido e não
+    mexe em last_updated — o ticker segue "stale" e é tentado de novo na próxima
+    rodada. A marca some no próximo save_price/save_prices_batch bem-sucedido.
+    """
+    if not tickers:
+        return
+    data = _load_ticker_file("prices")
+    stocks = data.setdefault("stocks", {})
+    now = _now()
+    for ticker in tickers:
+        t = ticker.upper()
+        entry = stocks.setdefault(t, {"ticker": t, "price_now": None})
+        entry["fetch_failed"]    = True
+        entry["fetch_failed_at"] = now
     _save(PATHS["prices"], data)
 
 

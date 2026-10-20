@@ -74,6 +74,8 @@ Cada item mostra: label / valor / variação % do dia (verde se positiva, vermel
 
 **Badge Sinal clicável:** clicar no badge COMPRA / FORTE / MONITORAR / CARO chama `openSwingChart(ticker)` com `event.stopPropagation()` — abre o modal de gráfico de indicadores técnicos sem abrir o modal de detalhe da ação. Clicar no restante da linha continua abrindo o modal de detalhe normalmente.
 
+**Ícone ⚠ preço indisponível:** quando Google Finance **e** yfinance falham na última tentativa, o ticker ganha um ⚠ amarelo (`.price-unavailable-icon`, helper `priceUnavailableIcon(s)`) ao lado do nome, com tooltip `data-tip` dizendo que o ticker provavelmente está desabilitado da B3. Aparece no Screening, na Carteira (Ações) e na Carteira (FIIs). Campo `price_unavailable` vem de `GET /api/decision` (anotado na hora a partir de `fetch_failed` em `stock_prices.json`) e de `GET /api/portfolio` (`portfolio_service`). Some sozinho no próximo fetch bem-sucedido.
+
 **Destaque de ativos da carteira:** linhas cujo ticker está em custódia recebem a classe `tr.in-portfolio` (fundo verde claro + faixa verde clara à esquerda, tooltip "Na carteira" na coluna `#`), em qualquer zona (FORTE, COMPRA, AGUARDAR, ACIMA). Os tickers vêm de `GET /api/portfolio/tickers` → `portfolio_service.load_tickers()` (só lê o XLS da B3, sem buscar preços) e ficam em `_portfolioTickers` (Set). Carregado em `loadDecision()` e atualizado a cada `silentRefresh()` (re-renderiza só se o conjunto mudou). O destaque não altera filtros: com "Ocultar CARO" ativo, ações ACIMA da carteira continuam ocultas.
 
 ---
@@ -163,7 +165,7 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 
 | Coluna | Campo JSON | Descrição |
 |--------|-----------|-----------|
-| `Ativo` | `ticker` | Ticker |
+| `Ativo` | `ticker` | Ticker (+ ⚠ se `price_unavailable`) |
 | `Qtd` | `qtd` | Quantidade de ações |
 | `PT %` | calculado | % do portfólio total (valor_atual / total_atual) |
 | `PM (R$)` | `preco_medio` | Preço médio de compra |

@@ -177,6 +177,7 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 .gold-icon { font-size: 10px; margin-left: 2px; opacity: .9; }
 .bronze-icon { font-size: 10px; margin-left: 4px; opacity: .8; }
 .buffett-seal-icon { font-size: 11px; margin-left: 3px; color: #f5c518; font-weight: 700; }
+.price-unavailable-icon { font-size: 12px; margin-left: 4px; color: var(--yellow); cursor: help; }
 
 /* ─── Zone badge ───────────────────────────────────────────────── */
 .badge {
@@ -1433,6 +1434,10 @@ const fmtPct = v => (v != null && v >= 0) ? '+' + v.toFixed(2) + '%' : nd();
 const fmtBRL = v => v != null ? 'R$ ' + v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : nd();
 const fmtBRLv = v => v != null ? v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : nd();
 const fmtR  = v => v != null ? 'R$ ' + v.toFixed(2) : nd();
+// Google Finance e yfinance falharam → provável ticker desabilitado na B3
+const priceUnavailableIcon = s => s && s.price_unavailable
+  ? '<span class="price-unavailable-icon" data-tip="Preço indisponível: não foi possível obter a cotação no Google Finance nem no Yahoo Finance (yfinance).\nEste ticker provavelmente está desabilitado da B3.">⚠</span>'
+  : '';
 
 function accColor(v) {
   if (v == null) return '#8b949e';
@@ -1541,7 +1546,7 @@ function renderTable() {
       <td${inPortfolio ? ' title="Na carteira"' : ''}>${i + 1}</td>
       <td class="col-ticker">
         <a class="ticker-link" href="https://www.google.com/finance/quote/${s.ticker}:BVMF?window=1Y"
-           target="_blank" onclick="event.stopPropagation()">${s.ticker}</a>${silverIcon}${goldIcon}${bronzeIcon}${buffettSealIcon}
+           target="_blank" onclick="event.stopPropagation()">${s.ticker}</a>${priceUnavailableIcon(s)}${silverIcon}${goldIcon}${bronzeIcon}${buffettSealIcon}
       </td>
       <td>${fmt2(s.price_now)}</td>
       <td>${fmt2(s.price_target_6pct)}</td>
@@ -4977,7 +4982,7 @@ function renderPortfolioTable() {
       : nd();
     return `<tr onclick="openDetail('${p.ticker}', event)">
       <td>${i + 1}</td>
-      <td><span class="ticker-link">${p.ticker}</span></td>
+      <td><span class="ticker-link">${p.ticker}</span>${priceUnavailableIcon(p)}</td>
       <td>${p.qtd}</td>
       <td style="text-align:center;color:#fff">${_ptTotal > 0 && p.valor_atual != null ? (p.valor_atual / _ptTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(p.preco_medio)}</td>
@@ -5381,7 +5386,7 @@ function renderFiiTable() {
       : nd();
     return `<tr>
       <td>${i + 1}</td>
-      <td>${f.ticker}</td>
+      <td>${f.ticker}${priceUnavailableIcon(f)}</td>
       <td>${f.qtd}</td>
       <td style="text-align:center;color:#fff">${_fiiTotal > 0 && f.valor_atual != null ? (f.valor_atual / _fiiTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(f.preco_medio)}</td>
