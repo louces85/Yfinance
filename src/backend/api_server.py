@@ -29,12 +29,14 @@ from flask import Flask, jsonify, request, send_from_directory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from repositories import custody_repository
 from repositories import stock_repository as repo
 from services import decision_service
 from services import market_service
 from services import swing_service
 from services import swing_journal_service
 from services import portfolio_service
+from services import portfolio_operations_service
 from services import history_dashboard_service
 from services import valuation_calculator
 from services.price_service import PriceService as _PriceService
@@ -191,7 +193,46 @@ def dividends_ytd(ticker):
 
 @app.route("/api/portfolio")
 def portfolio():
-    return jsonify(portfolio_service.load())
+    data = portfolio_service.load()
+    try:
+        data["last_operation"] = portfolio_operations_service.last_operation()
+    except Exception:
+        data["last_operation"] = None   # diário ilegível não pode derrubar a carteira
+    return jsonify(data)
+
+
+def _portfolio_op_response(fn, *args):
+    """Mapeia os erros das operações ± para HTTP: validação 400, conflito 409, gravação 500."""
+    try:
+        return jsonify(fn(*args))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except custody_repository.CustodyConflict as e:
+        return jsonify({"error": str(e)}), 409
+    except custody_repository.CustodyWriteError as e:
+        return jsonify({"error": "%s — a planilha não foi alterada." % e}), 500
+    except Exception as e:
+        return jsonify({"error": "Erro inesperado: %s" % e}), 500
+
+
+@app.route("/api/portfolio/operations/preview", methods=["POST"])
+def portfolio_operation_preview():
+    """Botão ± da Carteira: valida e calcula antes → depois, sem gravar."""
+    return _portfolio_op_response(portfolio_operations_service.preview,
+                                  request.get_json(force=True) or {})
+
+
+@app.route("/api/portfolio/operations", methods=["POST"])
+def portfolio_operation_apply():
+    """Botão ± da Carteira: grava a compra/venda como linha nova na planilha de custódia."""
+    return _portfolio_op_response(portfolio_operations_service.apply,
+                                  request.get_json(force=True) or {})
+
+
+@app.route("/api/portfolio/operations/undo", methods=["POST"])
+def portfolio_operation_undo():
+    """Desfaz a última operação ± (restaura o backup, se a planilha não mudou depois)."""
+    return _portfolio_op_response(lambda: {"undone": portfolio_operations_service.undo_last()})
 
 
 @app.route("/api/portfolio/tickers")
