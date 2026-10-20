@@ -11,27 +11,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import xlrd
 import yfinance as yf
 
+from repositories import custody_repository
 from repositories import stock_repository as repo
 from services.price_service import PriceService
 from services import valuation_calculator
 from services.decision_service import _calc_unified_rank, _calc_zone, _safe_float
 import json as _json
-
-B3_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "B3")
-
-
-def _find_b3_file() -> Optional[str]:
-    """Retorna o primeiro arquivo .xls/.xlsx encontrado na pasta B3."""
-    try:
-        for fname in os.listdir(B3_DIR):
-            if fname.lower().endswith(".xls") or fname.lower().endswith(".xlsx"):
-                return os.path.join(B3_DIR, fname)
-    except FileNotFoundError:
-        pass
-    return None
 
 
 def _refresh_price_derived(val: dict, price_now: Optional[float]) -> dict:
@@ -82,32 +69,52 @@ def _recommend(val: dict) -> str:
     return "AVALIAR_VENDA"
 
 
-def _custody_rows() -> list:
+def consolidate(rows: list) -> dict:
     """
-    Linhas do XLS da B3 com ticker e quantidade > 0, como (ticker, qtd, row).
-    Leitura leve (sem preços nem valuations); a linha crua vai junto para quem
-    precisa de outras colunas. Sem arquivo ou com erro de leitura, devolve [].
+    Consolida as linhas da custódia por ticker — fonte única do preço médio,
+    usada por load(), load_tickers(), load_avg_prices() e pelas operações ±.
+
+    Cada linha é um lançamento: compra (Qtd > 0) ou venda (Qtd < 0, com
+    Total = −qtd × PM do momento). Por ticker:
+        qtd       = Σ Qtd          total_inv = Σ Total        retorno = Σ Retorno
+        preco_medio = total_inv ÷ qtd   (consolidado entre corretoras, por CPF)
+        brokers   = {corretora: Σ Qtd} — só as com saldo > 0
+    Linha válida: ticker, Qtd ≠ 0 e Total legível; Retorno ilegível conta 0.
+    Ticker com qtd ≤ 0 (vendido por inteiro) fica de fora.
     """
-    b3_file = _find_b3_file()
-    if not b3_file:
-        return []
-
-    try:
-        sh = xlrd.open_workbook(b3_file).sheet_by_index(0)
-    except Exception:
-        return []
-
-    out = []
-    for i in range(1, sh.nrows):
-        row = sh.row_values(i)
-        try:
-            ticker = str(row[2]).strip().upper()
-            qtd    = int(float(row[3]))
-        except (ValueError, IndexError):
+    acc: dict = {}
+    for r in rows:
+        ticker = r.get("ticker")
+        qtd    = r.get("qty")
+        total  = r.get("total")
+        if not ticker or not qtd or total is None:
             continue
-        if ticker and qtd > 0:
-            out.append((ticker, qtd, row))
+        d = acc.setdefault(ticker, {"qtd": 0, "total_inv": 0.0, "retorno": 0.0, "brokers": {}})
+        d["qtd"]       += qtd
+        d["total_inv"] += total
+        d["retorno"]   += r.get("retorno") or 0.0
+        broker = r.get("broker") or ""
+        d["brokers"][broker] = d["brokers"].get(broker, 0) + qtd
+
+    out = {}
+    for ticker, d in acc.items():
+        if d["qtd"] <= 0:
+            continue
+        d["preco_medio"] = d["total_inv"] / d["qtd"]
+        d["brokers"] = {b: q for b, q in d["brokers"].items() if q > 0}
+        out[ticker] = d
     return out
+
+
+def _consolidated() -> dict:
+    """Posições consolidadas da custódia; sem arquivo ou com erro de leitura, {}."""
+    path = custody_repository.find_file()
+    if not path:
+        return {}
+    try:
+        return consolidate(custody_repository.read_rows(path))
+    except Exception:
+        return {}
 
 
 def load_tickers() -> list:
@@ -115,42 +122,20 @@ def load_tickers() -> list:
     Lista leve dos tickers em custódia (quantidade > 0), sem buscar preços nem
     cruzar valuations. Usada pelo Screening para destacar as linhas da carteira.
     """
-    return sorted({ticker for (ticker, _qtd, _row) in _custody_rows()})
+    return sorted(_consolidated())
 
 
 def load_avg_prices() -> dict:
     """
     Preço médio por ticker em custódia { ticker: pm }, sem buscar preços.
     Usado pelo modal de detalhe para plotar a linha de PM no gráfico de preço.
-
-    Mesma regra de load(): posição única usa o PM da planilha; o mesmo ativo em
-    corretoras diferentes consolida como total investido / quantidade.
-    Linhas com PM ou total inválidos/zerados são ignoradas.
+    Mesma consolidação de load(); posição com PM zerado é ignorada.
     """
-    acc: dict = {}
-    for (ticker, qtd, row) in _custody_rows():
-        try:
-            preco_medio = float(row[4])
-            total_inv   = float(row[5])
-        except (ValueError, IndexError):
-            continue
-        if preco_medio <= 0:
-            continue
-        if ticker in acc:
-            prev = acc[ticker]
-            acc[ticker] = {
-                "qtd":         prev["qtd"] + qtd,
-                "total_inv":   prev["total_inv"] + total_inv,
-                "preco_medio": None,
-            }
-        else:
-            acc[ticker] = {"qtd": qtd, "total_inv": total_inv, "preco_medio": preco_medio}
-
-    out = {}
-    for ticker, d in acc.items():
-        pm = d["preco_medio"] if d["preco_medio"] is not None else d["total_inv"] / d["qtd"]
-        out[ticker] = round(pm, 2)
-    return out
+    return {
+        ticker: round(d["preco_medio"], 2)
+        for ticker, d in _consolidated().items()
+        if d["preco_medio"] > 0
+    }
 
 
 def load() -> dict:
@@ -161,14 +146,14 @@ def load() -> dict:
     - Ativo em valuations.json       → dados completos + recomendação
     - Ativo em stocks_list mas não em valuations → incluído como "FORA_CRITERIOS"
     - FIIs e outros ativos fora do screening → retornados separadamente em "fiis"
+    - Cada posição traz `brokers` {corretora: qtd}; o topo traz `known_brokers`
     """
-    b3_file = _find_b3_file()
+    b3_file = custody_repository.find_file()
     if not b3_file:
         return {"summary": {}, "positions": [], "error": "Arquivo B3 não encontrado"}
 
     try:
-        wb = xlrd.open_workbook(b3_file)
-        sh = wb.sheet_by_index(0)
+        custody_rows = custody_repository.read_rows(b3_file)
     except Exception as e:
         return {"summary": {}, "positions": [], "error": str(e)}
 
@@ -193,84 +178,19 @@ def load() -> dict:
     except Exception:
         decision_rank_map = {}
 
-    # ── Ler linhas válidas da planilha ─────────────────────────────
+    # ── Consolidar a custódia (compras + vendas, todas as corretoras) ──
+    consolidated  = consolidate(custody_rows)
+    known_brokers = sorted({r["broker"] for r in custody_rows if r["broker"]})
+
+    # ── Separar Ações × FIIs ───────────────────────────────────────
     rows     = []
-    fii_rows = []
-    for i in range(1, sh.nrows):
-        row = sh.row_values(i)
-        try:
-            ticker      = str(row[2]).strip().upper()
-            qtd         = int(float(row[3]))
-            preco_medio = float(row[4])
-            total_inv   = float(row[5])
-            retorno     = float(row[6])
-        except (ValueError, IndexError):
-            continue
-        if not ticker or qtd <= 0:
-            continue
+    fii_list = []
+    for ticker, d in consolidated.items():
         val = all_valuations.get(ticker)
         if val is None and ticker not in known_tickers:
-            fii_rows.append((ticker, qtd, preco_medio, total_inv, retorno))
-            continue
-        rows.append((ticker, qtd, preco_medio, total_inv, retorno, val))
-
-    # ── Consolidar posições duplicadas (mesmo ativo em corretoras diferentes) ──
-    consolidated: dict = {}
-    for (ticker, qtd, preco_medio, total_inv, retorno, val) in rows:
-        if ticker in consolidated:
-            prev          = consolidated[ticker]
-            new_qtd       = prev["qtd"] + qtd
-            new_total_inv = prev["total_inv"] + total_inv
-            new_retorno   = prev["retorno"] + retorno
-            new_preco     = new_total_inv / new_qtd if new_qtd else preco_medio
-            consolidated[ticker] = {
-                "qtd":        new_qtd,
-                "preco_medio": round(new_preco, 6),
-                "total_inv":  new_total_inv,
-                "retorno":    new_retorno,
-                "val":        val,
-            }
+            fii_list.append((ticker, d["qtd"], d["preco_medio"], d["total_inv"], d["retorno"]))
         else:
-            consolidated[ticker] = {
-                "qtd":        qtd,
-                "preco_medio": preco_medio,
-                "total_inv":  total_inv,
-                "retorno":    retorno,
-                "val":        val,
-            }
-
-    rows = [
-        (t, d["qtd"], d["preco_medio"], d["total_inv"], d["retorno"], d["val"])
-        for t, d in consolidated.items()
-    ]
-
-    # ── Consolidar FIIs duplicados (corretoras diferentes) ────────
-    fii_consolidated: dict = {}
-    for (ticker, qtd, preco_medio, total_inv, retorno) in fii_rows:
-        if ticker in fii_consolidated:
-            prev          = fii_consolidated[ticker]
-            new_qtd       = prev["qtd"] + qtd
-            new_total_inv = prev["total_inv"] + total_inv
-            new_retorno   = prev["retorno"] + retorno
-            new_preco     = new_total_inv / new_qtd if new_qtd else preco_medio
-            fii_consolidated[ticker] = {
-                "qtd":        new_qtd,
-                "preco_medio": round(new_preco, 6),
-                "total_inv":  new_total_inv,
-                "retorno":    new_retorno,
-            }
-        else:
-            fii_consolidated[ticker] = {
-                "qtd":        qtd,
-                "preco_medio": preco_medio,
-                "total_inv":  total_inv,
-                "retorno":    retorno,
-            }
-
-    fii_list = [
-        (t, d["qtd"], d["preco_medio"], d["total_inv"], d["retorno"])
-        for t, d in fii_consolidated.items()
-    ]
+            rows.append((ticker, d["qtd"], d["preco_medio"], d["total_inv"], d["retorno"], val))
 
     # ── Verificar staleness em memória (sem leitura de disco) ─────
     fii_tickers    = [f[0] for f in fii_list]
@@ -407,6 +327,7 @@ def load() -> dict:
             }
 
         position["price_unavailable"] = ticker in price_unavailable
+        position["brokers"] = consolidated[ticker]["brokers"]
         positions.append(position)
         total_investido += total_inv
         total_atual     += valor_atual  # já recalculado com preço do cache
@@ -462,6 +383,7 @@ def load() -> dict:
             "dy_on_cost":      dy_on_cost,
             "dividends_sum_12m": round(div_sum12, 4) if div_sum12 else None,
             "price_unavailable": ticker in price_unavailable,
+            "brokers":         consolidated[ticker]["brokers"],
         })
         fii_total_investido += total_inv
         fii_total_atual     += valor_atual
@@ -506,4 +428,5 @@ def load() -> dict:
         "positions":     positions,
         "fiis":          fii_positions,
         "fiis_summary":  fiis_summary,
+        "known_brokers": known_brokers,
     }

@@ -17,6 +17,7 @@ usado pelo modal de detalhe para plotar a linha de PM no gráfico de preço:
   6. sem arquivo B3, devolve dict vazio
 """
 
+from repositories import custody_repository
 from services import portfolio_service
 
 
@@ -38,8 +39,8 @@ class _FakeBook:
 
 
 def _patch_b3(monkeypatch, rows):
-    monkeypatch.setattr(portfolio_service, "_find_b3_file", lambda: "/fake/custodia.xls")
-    monkeypatch.setattr(portfolio_service.xlrd, "open_workbook", lambda path: _FakeBook(rows))
+    monkeypatch.setattr(custody_repository, "find_file", lambda: "/fake/custodia.xls")
+    monkeypatch.setattr(custody_repository.xlrd, "open_workbook", lambda path: _FakeBook(rows))
 
 
 def test_returns_held_tickers_deduplicated(monkeypatch):
@@ -66,7 +67,7 @@ def test_skips_invalid_and_zeroed_rows(monkeypatch):
 
 
 def test_no_b3_file_returns_empty(monkeypatch):
-    monkeypatch.setattr(portfolio_service, "_find_b3_file", lambda: None)
+    monkeypatch.setattr(custody_repository, "find_file", lambda: None)
     assert portfolio_service.load_tickers() == []
 
 
@@ -96,5 +97,5 @@ def test_avg_prices_skips_zeroed_and_invalid(monkeypatch):
 
 
 def test_avg_prices_no_b3_file_returns_empty(monkeypatch):
-    monkeypatch.setattr(portfolio_service, "_find_b3_file", lambda: None)
+    monkeypatch.setattr(custody_repository, "find_file", lambda: None)
     assert portfolio_service.load_avg_prices() == {}
