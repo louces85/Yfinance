@@ -29,6 +29,7 @@ PATHS = {
     "financials_history": os.path.join(DATA_DIR, "financials_history.json"),
     "swing":              os.path.join(DATA_DIR, "swing_data.json"),
     "swing_positions":    os.path.join(DATA_DIR, "swing_positions.json"),
+    "portfolio_operations": os.path.join(DATA_DIR, "portfolio_operations.json"),
     "stocks_seed":        os.path.join(DATA_DIR, "seed_stocks", "stocks_file_2026"),
 }
 
@@ -568,6 +569,23 @@ def save_swing_positions(positions):
 def load_swing_positions():
     """Retorna a lista de operações de swing ou [] se o arquivo não existir."""
     path = PATHS["swing_positions"]
+    if not os.path.exists(path):
+        return []
+    return _load(path)
+
+
+# ---------------------------------------------------------------------------
+# Diário das operações ± da Carteira (compras/vendas gravadas na custódia)
+# ---------------------------------------------------------------------------
+
+def save_portfolio_operations(operations):
+    """Salva o diário de operações da Carteira — escrita atômica."""
+    _save(PATHS["portfolio_operations"], operations)
+
+
+def load_portfolio_operations():
+    """Retorna o diário de operações da Carteira ou [] se o arquivo não existir."""
+    path = PATHS["portfolio_operations"]
     if not os.path.exists(path):
         return []
     return _load(path)
