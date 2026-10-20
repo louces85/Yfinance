@@ -162,7 +162,8 @@ YFINANCE_REFACTOR/
     │
     ├── repositories/
     │   ├── __init__.py
-    │   └── stock_repository.py ← Camada de dados: leitura/escrita atômica dos JSONs
+    │   ├── stock_repository.py ← Camada de dados: leitura/escrita atômica dos JSONs
+    │   └── custody_repository.py ← Planilha de custódia B3: leitura + gravação via LibreOffice (botão ±)
     │
     ├── services/
     │   ├── __init__.py
@@ -173,7 +174,8 @@ YFINANCE_REFACTOR/
     │   ├── financials_fetcher.py   ← DRE + Balanço + FCF via StatusInvest (10 anos)
     │   ├── valuation_calculator.py ← Motor principal: 21 critérios + 3 scores
     │   ├── decision_service.py     ← Gera decision_stocks.json (30 min)
-    │   ├── portfolio_service.py    ← Lê B3 XLS e calcula posições
+    │   ├── portfolio_service.py    ← Lê B3 XLS e calcula posições (consolidate = fonte única do PM)
+    │   ├── portfolio_operations_service.py ← Botão ± da Carteira: prévia, gravação, diário e desfazer
     │   ├── market_service.py       ← Índices de mercado via yfinance (30 min)
     │   └── swing_journal_service.py ← Diário de operações de swing (compra/venda + P&L + DARF)
     │
@@ -197,8 +199,10 @@ YFINANCE_REFACTOR/
     │   ├── favoritos.json          ← Favoritos do usuário
     │   ├── radar.json              ← Alertas de preço
     │   ├── swing_positions.json    ← Diário de operações de swing (abertas + fechadas) — manual
+    │   ├── portfolio_operations.json ← Diário das operações ± da Carteira (backup + hash p/ desfazer)
     │   └── B3/
-    │       └── Custodia*.xls       ← Arquivo de custódia exportado da B3
+    │       ├── Custodia*.xls       ← Custódia B3 (+ linhas de compra/venda gravadas pelo botão ±)
+    │       └── backups/            ← Cópia da planilha antes de cada gravação (30 últimas, fora do git)
     │
     └── libs/
         └── transcribe_meeting.py   ← Utilitário de transcrição de áudio (Whisper)
@@ -533,9 +537,9 @@ Gera a visão final de entrada com **preço em tempo real**. Roda automaticament
 Lê o arquivo XLS de custódia exportado da B3 e enriquece com análise fundamentalista.
 
 **Processo:**
-1. Encontra o arquivo XLS mais recente em `data/B3/`
-2. Parse com `xlrd` → {ticker, qtd, preco_medio, total_investido}
-3. Consolida duplicatas (mesmo ticker em múltiplas corretoras)
+1. Encontra a planilha de custódia em `data/B3/` (`custody_repository.find_file()` — a primeira, por nome)
+2. Lê as linhas A–H com `xlrd` (`custody_repository.read_rows()`)
+3. Consolida por ticker com `consolidate(rows)`: compras (Qtd > 0) e vendas (Qtd < 0) de todas as corretoras; PM = Σ Total ÷ Σ Qtd; ticker com Qtd ≤ 0 sai da carteira
 4. Separa Ações de FIIs
 5. **Para ações**: busca valuation pré-calculado + preços em paralelo (10 workers)
 6. **Para FIIs**: busca `dividends_sum_12m` via yfinance em paralelo (8 workers)
@@ -567,6 +571,42 @@ preço da própria linha, reusando `_calc_zone` e as fórmulas do `decision_serv
 
 ---
 
+### 5.10.1 Operações ± (compra/venda) — `custody_repository` + `portfolio_operations_service`
+
+Botão **±** da Carteira (spec `docs/superpowers/specs/2026-10-20-carteira-operacoes-design.md`).
+Cada operação **anexa uma linha** à planilha de custódia — linhas existentes nunca mudam:
+
+| | D Qtd | E Preço médio | F Total | G | H Preço venda |
+|---|---|---|---|---|---|
+| Compra | +qtd | preço pago | `=Dn*En` | 0 | — |
+| Venda | −qtd | PM do momento (precisão total) | `=Dn*En` | 0 | preço de venda |
+
+**Por que LibreOffice:** a coluna F tem fórmulas `=D*E`; o xlrd só lê o valor em cache, então
+xlrd→xlwt/xlutils transformaria as fórmulas em números fixos. A gravação usa o LibreOffice
+headless via `python3-uno` (dependência de sistema: `libreoffice-calc` + `python3-uno`),
+como se o usuário salvasse no Calc.
+
+**`custody_repository.append_row()`** (sob `threading.Lock`):
+1. exatamente **um** `.xls` em `data/B3/`; recusa se existir `.~lock.<arquivo>#` (planilha aberta no Calc) → `CustodyConflict` (HTTP 409)
+2. backup em `data/B3/backups/` (`CUSTODY_BACKUP_KEEP` = 30; fora do git)
+3. LibreOffice com perfil descartável abre uma **cópia de trabalho** (fora de `data/B3/`), anexa a linha (formatação copiada da linha acima), recalcula e salva "MS Excel 97" num `.tmp` em `data/B3/`
+4. conferência com xlrd: células antigas idênticas, linha nova exata, H1 e posição consolidada do ticker (callback do serviço)
+5. `os.replace` atômico → `{file, row, backup, sha256_after}`
+
+Qualquer falha → `CustodyWriteError` (HTTP 500): temporário e backup descartados, planilha intacta.
+
+**Regras** (`portfolio_operations_service`): só tickers em custódia; Qtd inteira ≥ 1; preço > 0;
+data ≤ hoje; venda ≤ saldo **da corretora**; ordem cronológica (venda não pode ser anterior a
+outra operação do ticker; compra não pode ser anterior a uma venda). `preview()` e `apply()`
+usam o mesmo `_plan()`.
+
+**Diário** `data/portfolio_operations.json` (`stock_repository.load/save_portfolio_operations`):
+lado, qtd, preço, data, corretora, antes/depois, lucro realizado, `file`, `row`, `backup`
+(relativo a `data/B3/`) e `sha256_after`. **Desfazer** (`undo_last`) restaura o backup da
+última operação só se o hash atual da planilha for o `sha256_after` dela; encadeia para a anterior.
+
+---
+
 ### 5.11 `api_server.py` — Flask + Scheduler
 
 **Endpoints principais:**
@@ -575,7 +615,10 @@ preço da própria linha, reusando `_calc_zone` e as fórmulas do `decision_serv
 |----------|--------|-------|-----------|
 | `/api/decision` | GET | decision_stocks.json | Lista principal de decisões |
 | `/api/market` | GET | market_data.json | Índices de mercado (IBOV, USD, S&P, Ouro) |
-| `/api/portfolio` | GET | B3 XLS + valuations | Carteira com análise |
+| `/api/portfolio` | GET | B3 XLS + valuations | Carteira com análise (+ `brokers` por posição, `known_brokers`, `last_operation`) |
+| `/api/portfolio/operations/preview` | POST | custódia (leitura) | Botão ±: valida e devolve antes/depois, lucro realizado e avisos, sem gravar |
+| `/api/portfolio/operations` | POST | custódia + diário | Botão ±: grava a compra/venda como linha nova na planilha (400 validação, 409 conflito, 500 gravação) |
+| `/api/portfolio/operations/undo` | POST | backup + diário | Desfaz a última operação ± (só se a planilha não mudou depois) |
 | `/api/chart/<ticker>` | GET | yfinance (live) | OHLCV 6 meses para gráfico |
 | `/api/history/<ticker>` | GET | stock_history.json | Histórico de dividendos/preços |
 | `/api/valuation/<ticker>` | GET | valuations.json | Valuation detalhado |

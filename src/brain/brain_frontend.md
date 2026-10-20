@@ -195,6 +195,18 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 
 **Badge Sinal clicável:** clicar no badge COMPRA / FORTE / MONITORAR / CARO na coluna Sinal chama `openSwingChart(ticker)` — abre o modal de gráfico de indicadores técnicos. O badge "Fora critérios" não é clicável. Clicar no restante da linha abre o modal de detalhe normalmente.
 
+#### Botão ± — Comprar / vender (grava na planilha de custódia)
+
+Antes de cada ticker (Ações e FIIs) há um botão **±** (`.pt-op-btn`, helper `ptOpButton(ticker)`) que abre o modal `#ptOpModal` sem abrir o modal de detalhe (`stopPropagation`).
+
+- Mostra a posição atual: qtd, PM, investido e quantidade por corretora (campo `brokers` da posição).
+- Escolha obrigatória **Compra** / **Venda** (nada pré-selecionado; campos travados até escolher). Campos: Quantidade, Preço pago / Preço de venda, Data (padrão e máximo = hoje), Corretora (compra: `known_brokers`; venda: só corretoras com saldo do ticker; padrão = a de maior saldo).
+- **Dois passos:** `Revisar` → `POST /api/portfolio/operations/preview` mostra Qtd/PM/Investido antes → depois (venda: "PM (mantido)" + lucro realizado; venda total: faixa vermelha "Zera a posição"). Mudar qualquer campo exige revisar de novo. `Confirmar e gravar na planilha` → `POST /api/portfolio/operations`.
+- Depois de gravar: aviso por 6 s em `#ptOpStatus` e recarga silenciosa (`_ptReloadAfterChange`: `GET /api/portfolio` + `loadPortfolioTickers()`, sem trocar de sub-aba).
+- **Desfazer:** `#ptUndoBtn` no cabeçalho ("↶ Desfazer: TICKER compra|venda N (dd/mm/aa)") aparece quando `last_operation.undoable`; pede confirmação e chama `POST /api/portfolio/operations/undo`.
+- O estado vem de `GET /api/portfolio` (`known_brokers`, `last_operation` e `brokers` por posição) e é aplicado por `_applyPortfolioJson(json)`, usado também por `loadPortfolio()` e `silentRefresh()`.
+- A conta do PM é sempre do backend (regra em `brain_calculations.md` §7.14).
+
 #### Cards de Resumo da Carteira (`#portfolioSummary`)
 
 Renderizado por `renderPortfolioSummary(s)` em `index.html`. Exibido acima da tabela, atualizado ao trocar de aba (Ações / FIIs).
@@ -466,10 +478,11 @@ headers = {
 ### 11.4 B3 — Arquivo de Custódia
 
 ```
-Local: data/B3/Custodia*.xls
-Leitura: xlrd (Python)
-Campos: ticker, quantidade, preço médio, total investido
-Atualização: manual (download do portal B3)
+Local: data/B3/Custodia*.xls (aba única template_operation, colunas A–H)
+Leitura: xlrd (custody_repository.read_rows)
+Campos: data, corretora, ticker, quantidade, preço médio, total investido (=D*E), retorno, preço venda (H)
+Atualização: exportação da B3 + edição manual no Calc + botão ± da Carteira
+             (gravação pelo LibreOffice headless, que preserva as fórmulas)
 ```
 
 ---

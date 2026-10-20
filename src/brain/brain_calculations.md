@@ -674,6 +674,39 @@ Mesclados em `GET /api/radar/alerts` (sininho 🔔, `source: "swing"`). Sem snoo
 
 ---
 
+### 7.14 Carteira — Preço Médio nas Operações ± (compra/venda)
+
+Cada linha da planilha de custódia é um lançamento; o PM sai de `portfolio_service.consolidate(rows)`:
+
+```python
+qtd         = Σ Qtd               # vendas entram com Qtd negativa
+total_inv   = Σ Total             # venda: Total = −qtd × PM do momento
+preco_medio = total_inv / qtd     # consolidado entre corretoras (por CPF, como a Receita)
+```
+
+**Compra** (muda o PM):
+```python
+pm_novo = (total_inv + qtd_compra * preco_pago) / (qtd + qtd_compra)
+```
+
+**Venda** (mantém o PM):
+```python
+total_inv_novo  = total_inv - qtd_venda * pm      # PM inalterado
+lucro_realizado = (preco_venda - pm) * qtd_venda
+```
+
+A linha de venda grava o PM em **precisão total** (coluna E): arredondar desloca o PM que sobra
+(3 ações com Total 10,00 → vender 1 com −3,33 deixaria PM 3,335).
+
+**Exemplo** (SHUL4: 1.911 ações, Σ Total 9.336,75, PM 4,8858): compra 100 a 5,10 → 2.011 ações,
+PM 4,896445; depois venda 50 a 5,40 → 1.961 ações, PM 4,896445 (mantido), lucro realizado +25,18.
+
+**Validações:** venda ≤ saldo da corretora escolhida; venda não pode ter data anterior a outra
+operação do ticker e compra não pode ter data anterior a uma venda (o PM gravado na venda ficaria
+errado). Taxas/emolumentos não entram (lançar o preço já com a taxa, se quiser).
+
+---
+
 ### 7.10 DCF — Valor Intrínseco (VI)
 
 **Implementação:** `valuation_calculator.py` → `_calc_dcf(price_now, p_l, cagr_lucro, fcf_lucro_ratio, moat_label)`
@@ -996,3 +1029,11 @@ def _is_best(sector_info):
 | Alerta (warn) do DARF | 90% → R$ 18.000 | `SWING_DARF_WARN_RATIO = 0.9` |
 | Alerta de stop | preço ≤ stop | `position_alerts` (op. aberta) |
 | Alerta de alvo | preço ≥ target | `position_alerts` (op. aberta) |
+
+### Carteira — Operações ± (compra/venda na custódia)
+
+| Parâmetro | Valor | Constante |
+|---|---|---|
+| Backups da planilha mantidos | 30 | `CUSTODY_BACKUP_KEEP = 30` |
+| Tempo máximo do LibreOffice por gravação | 60 s | `CUSTODY_LO_TIMEOUT_SECONDS = 60` |
+| Tolerância da conferência pós-gravação | R$ 0,000001 | `CUSTODY_FLOAT_TOLERANCE = 1e-6` |
