@@ -199,6 +199,9 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 
 Antes de cada ticker (Ações e FIIs) há um botão **±** (`.pt-op-btn`, helper `ptOpButton(ticker)`) que abre o modal `#ptOpModal` sem abrir o modal de detalhe (`stopPropagation`).
 
+- **Visual:** ícone ± em SVG (`PT_OP_ICON`, mesmo traço dos ícones da navegação: viewBox 16, stroke 1.8) numa pílula 22×22 com borda; no hover fica azul com fundo translúcido, como os botões de ação do Swing.
+- **Espaçamento:** a coluna Ativo é alinhada à esquerda (`col-ticker`, como no Screening). Botão e ticker ficam num `inline-flex` com `gap` de 8px (`.pt-ticker-cell`), então os botões formam uma coluna reta, e o cabeçalho "Ativo" tem `padding-left` de 38px (8 + 22 + 8) para alinhar com o texto do ticker.
+
 - Mostra a posição atual: qtd, PM, investido e quantidade por corretora (campo `brokers` da posição).
 - Escolha obrigatória **Compra** / **Venda** (nada pré-selecionado; campos travados até escolher). Campos: Quantidade, Preço pago / Preço de venda, Data (padrão e máximo = hoje), Corretora (compra: `known_brokers`; venda: só corretoras com saldo do ticker; padrão = a de maior saldo).
 - **Dois passos:** `Revisar` → `POST /api/portfolio/operations/preview` mostra Qtd/PM/Investido antes → depois (venda: "PM (mantido)" + lucro realizado; venda total: faixa vermelha "Zera a posição"). Mudar qualquer campo exige revisar de novo. `Confirmar e gravar na planilha` → `POST /api/portfolio/operations`.

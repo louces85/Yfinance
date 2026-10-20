@@ -228,6 +228,10 @@ Endpoints (`api_server.py`):
 
 ## 6. Frontend (`index.html`)
 
+- **Visual do botão (revisão de 2026-10-20, escolha do usuário entre 3 variantes):** ± em
+  SVG no traço dos ícones da navegação, numa pílula 22×22 com borda e acento azul no hover;
+  coluna Ativo alinhada à esquerda, com botão e ticker separados por 8px e o cabeçalho
+  alinhado ao ticker.
 - **Botão ±** (`.pt-op-btn`) antes do ticker nas tabelas de Ações
   (`renderPortfolioTable`) e FIIs (`renderFiiTable`), com `event.stopPropagation()`
   para não abrir o modal de detalhe.

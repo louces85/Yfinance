@@ -842,8 +842,11 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 .sw-submit:hover { background:rgba(88,166,255,.24); }
 .sw-empty { text-align:center; color:var(--muted); padding:32px; }
 /* ─── Carteira: botão ± e modal de operação (compra / venda) ────── */
-.pt-op-btn { background:none; border:1px solid var(--border); color:var(--muted); border-radius:4px; width:20px; height:20px; padding:0; margin-right:6px; font-size:12px; line-height:18px; cursor:pointer; font-family:inherit; vertical-align:middle; }
-.pt-op-btn:hover { color:var(--blue); border-color:var(--blue); }
+.pt-op-btn { display:inline-flex; align-items:center; justify-content:center; flex:none; width:22px; height:22px; padding:0; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--muted); cursor:pointer; transition:color .12s, border-color .12s, background .12s; }
+.pt-op-btn svg { display:block; }
+.pt-op-btn:hover { color:var(--blue); border-color:var(--blue); background:rgba(88,166,255,.14); }
+.pt-ticker-cell { display:inline-flex; align-items:center; gap:8px; }
+#portfolioTable th.col-ticker, #fiiTable th.col-ticker { padding-left:38px; }   /* "Ativo" alinhado ao ticker: 8 + 22 + 8 */
 .pt-op-sides { display:flex; gap:8px; margin:12px 0 4px; }
 .pt-op-side { flex:1; background:none; border:1px solid var(--border); color:var(--muted); border-radius:6px; padding:8px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
 .pt-op-side.buy.active  { background:rgba(63,185,80,.14); border-color:var(--green); color:var(--green); }
@@ -1048,7 +1051,7 @@ td:first-child  { color: var(--muted); font-size: 12px; }
         <thead>
           <tr>
             <th data-ptcol="#">#</th>
-            <th data-ptcol="ticker">Ativo</th>
+            <th data-ptcol="ticker" class="col-ticker">Ativo</th>
             <th data-ptcol="qtd">Qtd</th>
             <th data-ptcol="pt_pct" title="% do ativo frente ao patrimônio total de Ações" style="text-align:center">PT %</th>
             <th data-ptcol="preco_medio">PM (R$)</th>
@@ -1077,7 +1080,7 @@ td:first-child  { color: var(--muted); font-size: 12px; }
         <thead>
           <tr>
             <th data-fiicol="#">#</th>
-            <th data-fiicol="ticker">Ativo</th>
+            <th data-fiicol="ticker" class="col-ticker">Ativo</th>
             <th data-fiicol="qtd">Qtd</th>
             <th data-fiicol="pt_pct" title="% do ativo frente ao patrimônio total de FIIs" style="text-align:center">PT %</th>
             <th data-fiicol="preco_medio">PM (R$)</th>
@@ -4984,7 +4987,7 @@ function renderPortfolioTable() {
       : nd();
     return `<tr onclick="openDetail('${p.ticker}', event)">
       <td>${i + 1}</td>
-      <td>${ptOpButton(p.ticker)}<span class="ticker-link">${p.ticker}</span>${priceUnavailableIcon(p)}</td>
+      <td class="col-ticker"><span class="pt-ticker-cell">${ptOpButton(p.ticker)}<span><span class="ticker-link">${p.ticker}</span>${priceUnavailableIcon(p)}</span></span></td>
       <td>${p.qtd}</td>
       <td style="text-align:center;color:#fff">${_ptTotal > 0 && p.valor_atual != null ? (p.valor_atual / _ptTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(p.preco_medio)}</td>
@@ -5388,7 +5391,7 @@ function renderFiiTable() {
       : nd();
     return `<tr>
       <td>${i + 1}</td>
-      <td>${ptOpButton(f.ticker)}${f.ticker}${priceUnavailableIcon(f)}</td>
+      <td class="col-ticker"><span class="pt-ticker-cell">${ptOpButton(f.ticker)}<span>${f.ticker}${priceUnavailableIcon(f)}</span></span></td>
       <td>${f.qtd}</td>
       <td style="text-align:center;color:#fff">${_fiiTotal > 0 && f.valor_atual != null ? (f.valor_atual / _fiiTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(f.preco_medio)}</td>
@@ -5434,8 +5437,11 @@ function _renderPortfolioActive() {
   renderFiiTable();
 }
 
+// ± em SVG no mesmo traço dos ícones da navegação (viewBox 16, stroke 1.8)
+const PT_OP_ICON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
+  '<line x1="8" y1="2" x2="8" y2="8.5"/><line x1="4.75" y1="5.25" x2="11.25" y2="5.25"/><line x1="4.75" y1="13" x2="11.25" y2="13"/></svg>';
 const ptOpButton = ticker =>
-  `<button class="pt-op-btn" title="Comprar / vender" onclick="event.stopPropagation();openPtOpModal('${ticker}')">±</button>`;
+  `<button class="pt-op-btn" title="Comprar / vender" aria-label="Comprar ou vender ${ticker}" onclick="event.stopPropagation();openPtOpModal('${ticker}')">${PT_OP_ICON}</button>`;
 const _ptEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _ptPm  = v => v != null ? 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '—';
 const _ptOpLabel = op => op.ticker + ' ' + (op.side === 'buy' ? 'compra' : 'venda') + ' ' + op.qty + ' (' + _swDateBr(op.date) + ')';
