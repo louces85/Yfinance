@@ -121,7 +121,8 @@ Validações (o backend decide; mensagens em PT-BR; qualquer erro → nada é gr
    à mão.
 
 Cálculo (a **mesma função** serve a prévia e a gravação): devolve
-`before = {qtd, preco_medio, total_inv, brokers}`, `after` (mesmos campos),
+`before = {qtd, preco_medio, total_inv}`, `after` (mesmos campos; na venda total
+`preco_medio` é `null` e `total_inv` é 0),
 `realized` (só venda), `warnings` (`ZERA_POSICAO` quando `after.qtd == 0`) e a linha
 que será gravada.
 
@@ -148,9 +149,10 @@ Só mecânica de arquivo — não conhece regra de PM.
   1. pré-condições: exatamente um arquivo, extensão `.xls`, sem trava do LibreOffice;
   2. backup: cópia para `data/B3/backups/<nome>.<AAAAMMDD-HHMMSS-ffffff>.xls`,
      mantendo os `CUSTODY_BACKUP_KEEP` mais recentes;
-  3. LibreOffice headless — perfil próprio em diretório temporário fora do
-     repositório (reutilizado entre operações), pipe com nome único, timeout
-     `CUSTODY_LO_TIMEOUT_SECONDS` — abre uma **cópia de trabalho** do arquivo num
+  3. LibreOffice headless — perfil descartável num diretório temporário (criado e
+     apagado a cada gravação; com perfil novo a gravação levou ~1 s no spike), pipe
+     com nome único, timeout `CUSTODY_LO_TIMEOUT_SECONDS` — abre uma **cópia de
+     trabalho** do arquivo num
      diretório temporário (assim a trava `.~lock` do próprio LibreOffice nunca aparece
      em `data/B3/`), anexa a linha (seção 1), recalcula e salva como "MS Excel 97"
      num temporário **em `data/B3/`** com sufixo `.tmp` (mesmo sistema de arquivos,
@@ -244,8 +246,9 @@ Endpoints (`api_server.py`):
   5. alterar qualquer campo esconde o resumo e exige nova revisão;
   6. **[Confirmar e gravar na planilha]** → `POST …/operations` → fecha o modal, mostra
      aviso por alguns segundos no cabeçalho da Carteira ("SHUL4: compra de 100
-     gravada na planilha"), chama `loadPortfolio()` e `loadPortfolioTickers()`; se o
-     conjunto de tickers mudou, re-renderiza o Screening (mesmo padrão do
+     gravada na planilha") e recarrega a carteira **sem trocar de sub-aba nem mostrar
+     o overlay de carregamento** (`GET /api/portfolio` + `loadPortfolioTickers()`); se
+     o conjunto de tickers mudou, re-renderiza o Screening (mesmo padrão do
      `silentRefresh`);
   7. erros do backend aparecem dentro do modal.
 - **Desfazer:** botão "↶ Desfazer: <TICKER> compra|venda <qtd> (<data>)" no cabeçalho
