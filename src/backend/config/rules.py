@@ -173,6 +173,11 @@ W_REGIME_PENALTY         = 20     # pontos subtraídos do REVERSAL contra-tendê
 SWING_DARF_MONTHLY_LIMIT = 20000.0  # limite de isenção mensal (R$)
 SWING_DARF_WARN_RATIO    = 0.9      # alerta a partir de 90% do limite (R$ 18.000)
 
+# --- Carteira: operações ± (compra/venda) gravadas na planilha de custódia ---
+CUSTODY_BACKUP_KEEP        = 30    # backups da planilha mantidos em data/B3/backups/
+CUSTODY_LO_TIMEOUT_SECONDS = 60    # tempo máximo do LibreOffice headless por gravação
+CUSTODY_FLOAT_TOLERANCE    = 1e-6  # tolerância (R$) na conferência pós-gravação
+
 # --- Classificação setorial (derivada do all_indicators.json) ---
 # O export do StatusInvest troca a vírgula por ponto em alguns nomes e usa
 # variantes antigas de nome de setor. Correção por mapa explícito — regex
