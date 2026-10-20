@@ -455,6 +455,7 @@ def append_row(values: dict, verify: Optional[Callable[[List[dict]], None]] = No
             if verify is not None:
                 verify(read_rows(tmp))
             sha = file_sha256(tmp)
+            shutil.copymode(path, tmp)   # mkstemp cria 0600; a planilha mantém a permissão dela
             os.replace(tmp, path)
         except Exception:
             _unlink_quiet(tmp)
@@ -488,6 +489,7 @@ def restore_backup(backup: str, expected_sha: str, expected_file: str) -> str:
         tmp = _tmp_beside(path)
         try:
             shutil.copyfile(backup, tmp)
+            shutil.copymode(path, tmp)
             os.replace(tmp, path)
         except Exception:
             _unlink_quiet(tmp)

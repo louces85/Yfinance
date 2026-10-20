@@ -19,6 +19,7 @@ Com LibreOffice (pulados se indisponível):
 import glob
 import os
 import shutil
+import stat
 from datetime import date
 
 import pytest
@@ -155,6 +156,22 @@ def test_restore_backup_checks_file_and_hash(b3):
     assert _leftovers(b3) == []
 
 
+def _mode(path):
+    return stat.S_IMODE(os.stat(str(path)).st_mode)
+
+
+def test_restore_backup_keeps_file_permissions(b3):
+    path = b3 / "Custodia1$.xls"
+    path.write_bytes(b"depois")
+    os.chmod(str(path), 0o664)
+    backup = b3 / "backups" / "b.xls"
+    backup.parent.mkdir()
+    backup.write_bytes(b"antes")
+    custody_repository.restore_backup(
+        str(backup), custody_repository.file_sha256(str(path)), "Custodia1$.xls")
+    assert _mode(path) == 0o664   # o temporário nasce 0600; a planilha não pode herdar isso
+
+
 # ── gravação real pelo LibreOffice ─────────────────────────────────
 
 @pytest.fixture
@@ -209,6 +226,15 @@ def test_append_sale_writes_sale_price_and_header(custody):
     assert abs(row[5][1] - (-50 * pm)) < 1e-9
     rows = custody_repository.read_rows(str(custody))
     assert rows[-1]["sale_price"] == 5.4 and rows[-1]["date"] == date(2026, 10, 20)
+
+
+@needs_lo
+def test_append_keeps_file_permissions(custody):
+    os.chmod(str(custody), 0o664)
+    custody_repository.append_row({
+        "date": date(2026, 10, 20), "broker": "Inter", "ticker": "SHUL4",
+        "qty": 100, "price": 5.10, "sale_price": None})
+    assert _mode(custody) == 0o664
 
 
 @needs_lo
