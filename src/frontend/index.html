@@ -841,6 +841,21 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 .sw-submit { width:100%; background:rgba(88,166,255,.14); border:1px solid var(--blue); color:var(--blue); border-radius:6px; padding:9px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
 .sw-submit:hover { background:rgba(88,166,255,.24); }
 .sw-empty { text-align:center; color:var(--muted); padding:32px; }
+/* ─── Carteira: botão ± e modal de operação (compra / venda) ────── */
+.pt-op-btn { background:none; border:1px solid var(--border); color:var(--muted); border-radius:4px; width:20px; height:20px; padding:0; margin-right:6px; font-size:12px; line-height:18px; cursor:pointer; font-family:inherit; vertical-align:middle; }
+.pt-op-btn:hover { color:var(--blue); border-color:var(--blue); }
+.pt-op-sides { display:flex; gap:8px; margin:12px 0 4px; }
+.pt-op-side { flex:1; background:none; border:1px solid var(--border); color:var(--muted); border-radius:6px; padding:8px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
+.pt-op-side.buy.active  { background:rgba(63,185,80,.14); border-color:var(--green); color:var(--green); }
+.pt-op-side.sell.active { background:rgba(248,81,73,.12); border-color:var(--red);   color:var(--red); }
+.pt-op-summary { border:1px solid var(--border); border-radius:6px; padding:8px 12px; margin:0 0 12px; font-size:12px; }
+.pt-op-line { display:flex; justify-content:space-between; padding:2px 0; }
+.pt-op-warn { background:rgba(248,81,73,.12); border:1px solid var(--red); color:var(--red); border-radius:6px; padding:6px 10px; margin-bottom:10px; font-size:12px; font-weight:600; }
+.pt-op-error { color:var(--red); font-size:12px; margin:0 0 10px; }
+.sw-submit:disabled, .pt-op-side:disabled { opacity:.5; cursor:not-allowed; }
+.pt-undo-btn { background:none; border:1px solid var(--border); color:var(--muted); border-radius:5px; padding:2px 8px; font-size:11px; cursor:pointer; font-family:inherit; }
+.pt-undo-btn:hover { color:var(--yellow); border-color:var(--yellow); }
+#ptOpStatus { font-size:11px; color:var(--green); }
 /* ─── Radar ──────────────────────────────────────────────────────── */
 #radarView { padding: 0 12px 40px; }
 .radar-add-row { display:flex; align-items:center; gap:8px; margin-bottom:14px; }
@@ -1001,7 +1016,11 @@ td:first-child  { color: var(--muted); font-size: 12px; }
         <button class="tab-btn ptab-btn" data-ptab="fiis" data-sub="1">FIIs</button>
         <button class="tab-btn ptab-btn" data-ptab="historico" data-sub="1">Histórico</button>
       </div>
-      <span id="portfolioHeaderMeta" style="font-size:11px;color:var(--muted)"></span>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span id="portfolioHeaderMeta" style="font-size:11px;color:var(--muted)"></span>
+        <span id="ptOpStatus"></span>
+        <button id="ptUndoBtn" class="pt-undo-btn" style="display:none" onclick="ptUndoLast()"></button>
+      </div>
     </div>
     <div id="portfolioSummary"></div>
   </div>
@@ -1842,17 +1861,9 @@ async function silentRefresh() {
       const pres  = await fetch('/api/portfolio');
       const pjson = await pres.json();
       if (!pjson.error) {
-        portfolioData   = pjson.positions     || [];
-        fiiData         = pjson.fiis          || [];
-        _acoesSummary   = pjson.acoes_summary || {};
-        _fiisSummary    = pjson.fiis_summary  || {};
-        _portfolioTotal = pjson.summary       || {};
+        _applyPortfolioJson(pjson);
         if (document.getElementById('portfolioView').style.display !== 'none') {
-          const activePtab = document.querySelector('.ptab-btn.active');
-          const ptab = activePtab ? activePtab.dataset.ptab : 'acoes';
-          renderPortfolioSummary(ptab === 'fiis' ? _fiisSummary : _acoesSummary);
-          renderPortfolioTable();
-          renderFiiTable();
+          _renderPortfolioActive();
         }
       }
     } catch (_) { /* falha silenciosa */ }
@@ -3454,6 +3465,9 @@ let _acoesSummary   = {};
 let _fiisSummary    = {};
 let _portfolioTotal = {};
 let _portfolioLoaded = false;
+let _ptLastOp        = null;   // última operação ± (GET /api/portfolio → last_operation)
+let _ptKnownBrokers  = [];     // corretoras presentes na planilha de custódia
+let _ptOp            = null;   // modal ±: { pos, side, reviewed }
 let _historicoLoaded = false;
 let _histData        = null;
 
@@ -4854,19 +4868,7 @@ async function loadPortfolio() {
         `<tr><td colspan="12" style="text-align:center;color:var(--red);padding:20px">${json.error}</td></tr>`;
       return;
     }
-    portfolioData    = json.positions    || [];
-    fiiData          = json.fiis         || [];
-    _acoesSummary    = json.acoes_summary  || {};
-    _fiisSummary     = json.fiis_summary   || {};
-    _portfolioTotal  = json.summary        || {};
-
-    const nAcoes     = (_acoesSummary.count || 0);
-    const nFiis      = (_fiisSummary.count  || 0);
-    const totalAtual = (_portfolioTotal.total_atual || 0);
-    const fmtTotal   = totalAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    document.getElementById('portfolioHeaderMeta').textContent =
-      `${nAcoes} ${nAcoes !== 1 ? 'ações' : 'ação'} · ${nFiis} ${nFiis !== 1 ? 'FIIs' : 'FII'} · Patrimônio total: R$ ${fmtTotal}`;
-
+    _applyPortfolioJson(json);
     _portfolioLoaded = true;
 
     // reset sub-tab para "Ações"
@@ -4982,7 +4984,7 @@ function renderPortfolioTable() {
       : nd();
     return `<tr onclick="openDetail('${p.ticker}', event)">
       <td>${i + 1}</td>
-      <td><span class="ticker-link">${p.ticker}</span>${priceUnavailableIcon(p)}</td>
+      <td>${ptOpButton(p.ticker)}<span class="ticker-link">${p.ticker}</span>${priceUnavailableIcon(p)}</td>
       <td>${p.qtd}</td>
       <td style="text-align:center;color:#fff">${_ptTotal > 0 && p.valor_atual != null ? (p.valor_atual / _ptTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(p.preco_medio)}</td>
@@ -5386,7 +5388,7 @@ function renderFiiTable() {
       : nd();
     return `<tr>
       <td>${i + 1}</td>
-      <td>${f.ticker}${priceUnavailableIcon(f)}</td>
+      <td>${ptOpButton(f.ticker)}${f.ticker}${priceUnavailableIcon(f)}</td>
       <td>${f.qtd}</td>
       <td style="text-align:center;color:#fff">${_fiiTotal > 0 && f.valor_atual != null ? (f.valor_atual / _fiiTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(f.preco_medio)}</td>
@@ -5399,6 +5401,231 @@ function renderFiiTable() {
       <td class="pos">${f.dy_on_cost != null ? f.dy_on_cost.toFixed(2) : nd()}</td>
     </tr>`;
   }).join('');
+}
+
+// ─── Carteira: operações ± (compra / venda gravadas na planilha de custódia) ────
+// A conta é do backend: o modal mostra a prévia (POST …/preview) e grava
+// (POST …/operations) exatamente o que foi revisado — ver portfolio_operations_service.
+
+// Estado da carteira a partir de GET /api/portfolio (carga inicial, refresh e operações ±)
+function _applyPortfolioJson(json) {
+  portfolioData   = json.positions      || [];
+  fiiData         = json.fiis           || [];
+  _acoesSummary   = json.acoes_summary  || {};
+  _fiisSummary    = json.fiis_summary   || {};
+  _portfolioTotal = json.summary        || {};
+  _ptLastOp       = json.last_operation || null;
+  _ptKnownBrokers = json.known_brokers  || [];
+
+  const nAcoes     = (_acoesSummary.count || 0);
+  const nFiis      = (_fiisSummary.count  || 0);
+  const totalAtual = (_portfolioTotal.total_atual || 0);
+  const fmtTotal   = totalAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('portfolioHeaderMeta').textContent =
+    `${nAcoes} ${nAcoes !== 1 ? 'ações' : 'ação'} · ${nFiis} ${nFiis !== 1 ? 'FIIs' : 'FII'} · Patrimônio total: R$ ${fmtTotal}`;
+  renderPtUndo();
+}
+
+function _renderPortfolioActive() {
+  const activePtab = document.querySelector('.ptab-btn.active');
+  const ptab = activePtab ? activePtab.dataset.ptab : 'acoes';
+  renderPortfolioSummary(ptab === 'fiis' ? _fiisSummary : _acoesSummary);
+  renderPortfolioTable();
+  renderFiiTable();
+}
+
+const ptOpButton = ticker =>
+  `<button class="pt-op-btn" title="Comprar / vender" onclick="event.stopPropagation();openPtOpModal('${ticker}')">±</button>`;
+const _ptEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const _ptPm  = v => v != null ? 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '—';
+const _ptOpLabel = op => op.ticker + ' ' + (op.side === 'buy' ? 'compra' : 'venda') + ' ' + op.qty + ' (' + _swDateBr(op.date) + ')';
+
+function renderPtUndo() {
+  const btn  = document.getElementById('ptUndoBtn');
+  const show = !!(_ptLastOp && _ptLastOp.undoable);
+  btn.style.display = show ? '' : 'none';
+  btn.textContent   = show ? '↶ Desfazer: ' + _ptOpLabel(_ptLastOp) : '';
+  requestAnimationFrame(syncStickyOffsets);
+}
+
+function openPtOpModal(ticker) {
+  const pos = portfolioData.find(p => p.ticker === ticker) || fiiData.find(p => p.ticker === ticker);
+  if (!pos) return;
+  _ptOp = { pos: pos, side: null, reviewed: null };
+  document.getElementById('ptOpTitle').textContent = 'Movimentar ' + ticker;
+  _renderPtOpBody();
+  document.getElementById('ptOpModal').classList.add('open');
+}
+
+function closePtOpModal() {
+  document.getElementById('ptOpModal').classList.remove('open');
+  _ptOp = null;
+}
+
+function _ptBrokerOptions(pos, side) {
+  const held  = pos.brokers || {};
+  const names = side === 'sell'
+    ? Object.keys(held)
+    : Array.from(new Set(_ptKnownBrokers.concat(Object.keys(held))));
+  let def = null;   // padrão: corretora com mais ações do ticker
+  Object.keys(held).forEach(b => { if (def === null || held[b] > held[def]) def = b; });
+  return names.map(b =>
+    `<option value="${_ptEsc(b)}"${b === def ? ' selected' : ''}>${_ptEsc(b)}${held[b] ? ' (' + held[b].toLocaleString('pt-BR') + ')' : ''}</option>`
+  ).join('');
+}
+
+function _renderPtOpBody() {
+  const pos = _ptOp.pos, side = _ptOp.side;
+  const held = pos.brokers || {};
+  const brokersTxt = Object.keys(held).map(b => _ptEsc(b) + ' ' + held[b].toLocaleString('pt-BR')).join(' · ');
+  const dis   = side ? '' : ' disabled';
+  const today = _swToday();
+  document.getElementById('ptOpBody').innerHTML =
+    `<div style="font-size:12px;color:var(--muted)">Hoje: ${pos.qtd.toLocaleString('pt-BR')} · PM ${fmtBRL(pos.preco_medio)} · Investido ${fmtBRL(pos.total_investido)}${brokersTxt ? '<br>' + brokersTxt : ''}</div>
+    <div class="pt-op-sides">
+      <button class="pt-op-side buy${side === 'buy' ? ' active' : ''}" onclick="ptOpSetSide('buy')">Compra</button>
+      <button class="pt-op-side sell${side === 'sell' ? ' active' : ''}" onclick="ptOpSetSide('sell')">Venda</button>
+    </div>
+    <div class="sw-form-grid">
+      <div class="sw-field"><label>Quantidade</label><input class="sw-input" id="pto_qty" type="number" step="1" min="1" placeholder="100"${dis}></div>
+      <div class="sw-field"><label>${side === 'sell' ? 'Preço de venda (R$)' : 'Preço pago (R$)'}</label><input class="sw-input" id="pto_price" type="number" step="0.01" min="0.01" placeholder="0,00"${dis}></div>
+      <div class="sw-field"><label>Data</label><input class="sw-input" id="pto_date" type="date" max="${today}" value="${today}"${dis}></div>
+      <div class="sw-field"><label>Corretora</label><select class="sw-input" id="pto_broker"${dis}>${side ? _ptBrokerOptions(pos, side) : ''}</select></div>
+    </div>
+    <div id="ptOpError" class="pt-op-error"></div>
+    <div id="ptOpSummary"></div>
+    <button class="sw-submit" id="ptOpAction"${dis}>Revisar</button>`;
+  document.getElementById('ptOpAction').onclick = ptOpReview;
+  ['pto_qty', 'pto_price', 'pto_date', 'pto_broker'].forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', _ptOpInvalidate);
+    el.addEventListener('change', _ptOpInvalidate);
+  });
+}
+
+function ptOpSetSide(side) {
+  const keep = { qty: _swVal('pto_qty'), price: _swVal('pto_price'), date: _swVal('pto_date') };
+  _ptOp.side = side;
+  _ptOp.reviewed = null;
+  _renderPtOpBody();
+  if (keep.qty)   document.getElementById('pto_qty').value   = keep.qty;
+  if (keep.price) document.getElementById('pto_price').value = keep.price;
+  if (keep.date)  document.getElementById('pto_date').value  = keep.date;
+}
+
+// Qualquer campo alterado depois da revisão exige revisar de novo
+function _ptOpInvalidate() {
+  if (!_ptOp) return;
+  _ptOp.reviewed = null;
+  document.getElementById('ptOpSummary').innerHTML = '';
+  document.getElementById('ptOpError').textContent = '';
+  const btn = document.getElementById('ptOpAction');
+  btn.disabled = false;
+  btn.textContent = 'Revisar';
+  btn.onclick = ptOpReview;
+}
+
+function _ptOpPayload() {
+  return {
+    ticker: _ptOp.pos.ticker,
+    side:   _ptOp.side,
+    qty:    _swNum('pto_qty'),
+    price:  _swNum('pto_price'),
+    date:   _swVal('pto_date'),
+    broker: _swVal('pto_broker')
+  };
+}
+
+async function ptOpReview() {
+  if (!_ptOp || !_ptOp.side) return;
+  const payload = _ptOpPayload();
+  document.getElementById('ptOpError').textContent = '';
+  try {
+    const res = await _swSend('/api/portfolio/operations/preview', 'POST', payload);
+    if (!_ptOp || JSON.stringify(_ptOpPayload()) !== JSON.stringify(payload)) return;   // campos mudaram no meio
+    _ptOp.reviewed = payload;
+    _renderPtOpSummary(res);
+    const btn = document.getElementById('ptOpAction');
+    btn.textContent = 'Confirmar e gravar na planilha';
+    btn.onclick = ptOpConfirm;
+  } catch (e) {
+    if (_ptOp) document.getElementById('ptOpError').textContent = e.message;
+  }
+}
+
+function _renderPtOpSummary(res) {
+  const b = res.before, a = res.after, sell = _ptOp.side === 'sell';
+  const line = (label, value) => `<div class="pt-op-line"><span>${label}</span><span>${value}</span></div>`;
+  let html = '';
+  if ((res.warnings || []).indexOf('ZERA_POSICAO') >= 0) {
+    html += `<div class="pt-op-warn">Zera a posição — ${_ptOp.pos.ticker} sai da carteira</div>`;
+  }
+  html += '<div class="pt-op-summary">' +
+    line('Qtd', b.qtd.toLocaleString('pt-BR') + ' → ' + a.qtd.toLocaleString('pt-BR')) +
+    line('PM', sell ? _ptPm(b.preco_medio) + ' (mantido)' : _ptPm(b.preco_medio) + ' → ' + _ptPm(a.preco_medio)) +
+    line('Investido', fmtBRL(b.total_inv) + ' → ' + fmtBRL(a.total_inv));
+  if (sell && res.realized != null) {
+    html += line('Lucro realizado',
+      `<span class="${res.realized >= 0 ? 'pos' : 'neg'}">${res.realized >= 0 ? '+' : ''}${fmtBRL(res.realized)}</span>`);
+  }
+  html += '</div>';
+  document.getElementById('ptOpSummary').innerHTML = html;
+}
+
+async function ptOpConfirm() {
+  if (!_ptOp || !_ptOp.reviewed) return;
+  const payload = _ptOp.reviewed;
+  if (JSON.stringify(_ptOpPayload()) !== JSON.stringify(payload)) { _ptOpInvalidate(); return; }
+  const btn = document.getElementById('ptOpAction');
+  btn.disabled = true;
+  btn.textContent = 'Gravando…';
+  try {
+    const res = await _swSend('/api/portfolio/operations', 'POST', payload);
+    closePtOpModal();
+    let msg = payload.ticker + ': ' + (payload.side === 'buy' ? 'compra' : 'venda') + ' de ' + payload.qty + ' gravada na planilha';
+    if ((res.warnings || []).indexOf('SEM_DIARIO') >= 0) msg += ' (sem registro para desfazer)';
+    _ptFlash(msg);
+    await _ptReloadAfterChange();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Confirmar e gravar na planilha';
+    document.getElementById('ptOpError').textContent = e.message;
+  }
+}
+
+let _ptFlashTimer = null;
+function _ptFlash(msg) {
+  const el = document.getElementById('ptOpStatus');
+  el.textContent = msg;
+  clearTimeout(_ptFlashTimer);
+  _ptFlashTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+}
+
+// Recarrega a carteira sem trocar de sub-aba nem mostrar o overlay de carregamento
+async function _ptReloadAfterChange() {
+  try {
+    const res  = await fetch('/api/portfolio');
+    const json = await res.json();
+    if (!json.error) {
+      _applyPortfolioJson(json);
+      _renderPortfolioActive();
+    }
+  } catch (_) { /* o refresh silencioso de 5 min recarrega */ }
+  if (await loadPortfolioTickers()) renderTable();
+}
+
+async function ptUndoLast() {
+  const op = _ptLastOp;
+  if (!op || !op.undoable) return;
+  const label = _ptOpLabel(op);
+  if (!confirm('Desfazer a operação ' + label + '?\nA planilha volta ao estado de antes dela.')) return;
+  try {
+    await _swSend('/api/portfolio/operations/undo', 'POST', {});
+    _ptFlash('Operação desfeita: ' + label);
+  } catch (e) {
+    alert('Não foi possível desfazer: ' + e.message);
+  }
+  await _ptReloadAfterChange();
 }
 
 // ─── Boot ─────────────────────────────────────────────────────────
@@ -5480,6 +5707,14 @@ loadDecision();
     <button class="modal-close" onclick="closeSwPosModal()">✕</button>
     <div id="swPosModalTitle" style="font-size:15px;font-weight:700;color:var(--blue);margin-bottom:4px">—</div>
     <div id="swPosModalBody"></div>
+  </div>
+</div>
+<!-- ─── Carteira — modal de operação ± (compra / venda) ────────── -->
+<div id="ptOpModal" class="modal-overlay" onclick="if(event.target===this)closePtOpModal()">
+  <div class="modal" style="max-width:460px;padding:20px">
+    <button class="modal-close" onclick="closePtOpModal()">✕</button>
+    <div id="ptOpTitle" style="font-size:15px;font-weight:700;color:var(--blue);margin-bottom:4px">—</div>
+    <div id="ptOpBody"></div>
   </div>
 </div>
 </body>
