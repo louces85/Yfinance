@@ -13,3 +13,6 @@ __pycache__
 # Saída gerada pelo Graphify (grafo do código) — não versionar
 graphify-out/
 *.pyc
+
+# Backups da planilha de custódia (gravados pelo botão ± da Carteira)
+src/backend/data/B3/backups/
