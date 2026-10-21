@@ -4,9 +4,10 @@ Testes unitários para swing_journal_service (diário de operações de swing).
 Cobertura (funções puras, determinísticas):
   1. enrich_open    — P&L flutuante, %, dias na carteira, distância stop/alvo
   2. enrich_closed  — P&L realizado, %, valor da venda, dias entre compra e venda
-  3. darf_summary   — soma das vendas do mês corrente vs. limite (ok/warn/over)
-  4. add/close/update/delete — orquestração + validação (repo em memória)
-  5. list_positions — separa abertas/fechadas, enriquece e calcula DARF
+  3. add/close/update/delete — orquestração + validação (repo em memória)
+  4. list_positions — separa abertas/fechadas e enriquece
+  5. position_alerts — alertas de stop/alvo
+As vendas do mês (limite de isenção) ficam em test_darf_service.py.
 """
 
 import copy
@@ -103,54 +104,7 @@ class TestEnrichClosed:
 
 
 # ---------------------------------------------------------------------------
-# 3. darf_summary — vendas do mês vs. limite de isenção
-# ---------------------------------------------------------------------------
-
-class TestDarfSummary:
-
-    def test_ok_abaixo_do_alerta(self):
-        # 2 vendas de R$900 = R$1.800 → bem abaixo de R$18.000
-        positions = [
-            _closed_pos(qty=100, exit_price=9.0, exit_date="2026-06-05"),
-            _closed_pos(qty=100, exit_price=9.0, exit_date="2026-06-20"),
-        ]
-        d = svc.darf_summary(positions, "2026-06")
-        assert d["total_sales"] == 1800.0
-        assert d["limit"] == 20000.0
-        assert d["warn_threshold"] == 18000.0
-        assert d["status"] == "ok"
-        assert d["pct"] == 9.0
-
-    def test_warn_no_limiar_de_18000(self):
-        positions = [_closed_pos(qty=1000, exit_price=18.0, exit_date="2026-06-10")]
-        d = svc.darf_summary(positions, "2026-06")
-        assert d["total_sales"] == 18000.0
-        assert d["status"] == "warn"
-
-    def test_over_no_limiar_de_20000(self):
-        positions = [_closed_pos(qty=1000, exit_price=20.0, exit_date="2026-06-10")]
-        d = svc.darf_summary(positions, "2026-06")
-        assert d["total_sales"] == 20000.0
-        assert d["status"] == "over"
-
-    def test_considera_apenas_o_mes_pedido(self):
-        positions = [
-            _closed_pos(qty=1000, exit_price=20.0, exit_date="2026-05-30"),  # outro mês
-            _closed_pos(qty=100, exit_price=10.0, exit_date="2026-06-15"),   # conta
-        ]
-        d = svc.darf_summary(positions, "2026-06")
-        assert d["total_sales"] == 1000.0
-        assert d["status"] == "ok"
-
-    def test_ignora_posicoes_abertas(self):
-        positions = [_open_pos(qty=1000)]   # aberta, sem venda
-        d = svc.darf_summary(positions, "2026-06")
-        assert d["total_sales"] == 0.0
-        assert d["status"] == "ok"
-
-
-# ---------------------------------------------------------------------------
-# 4. add / close / update / delete — orquestração
+# 3. add / close / update / delete — orquestração
 # ---------------------------------------------------------------------------
 
 class TestCrud:
@@ -204,18 +158,16 @@ class TestCrud:
 
 
 # ---------------------------------------------------------------------------
-# 5. list_positions — orquestração completa
+# 4. list_positions — orquestração completa
 # ---------------------------------------------------------------------------
 
 class TestListPositions:
 
-    def test_separa_abertas_fechadas_e_calcula_darf(self, mem_repo, monkeypatch):
-        today = date.today()
-        this_month = "%04d-%02d" % (today.year, today.month)
+    def test_separa_abertas_e_fechadas(self, mem_repo, monkeypatch):
         mem_repo["positions"] = [
             _open_pos(id="A", ticker="PETR4", entry_date="2026-06-01"),
             _closed_pos(id="B", ticker="VALE3", qty=100, entry_price=60.0,
-                        exit_price=66.0, exit_date=this_month + "-15"),
+                        exit_price=66.0, exit_date="2026-06-15"),
         ]
         monkeypatch.setattr(svc.repo, "get_all_prices",
                             lambda: {"PETR4": {"price_now": 17.0}})
@@ -227,8 +179,7 @@ class TestListPositions:
         assert out["open"][0]["current_price"] == 17.0
         assert out["open"][0]["unrealized_pl"] == 100.0
         assert out["closed"][0]["sale_value"] == 6600.0
-        assert out["darf"]["month"] == this_month
-        assert out["darf"]["total_sales"] == 6600.0
+        assert "darf" not in out          # vendas do mês: darf_service (GET /api/darf)
 
     def test_preco_atual_usa_fallback_do_swing_data(self, mem_repo, monkeypatch):
         mem_repo["positions"] = [_open_pos(id="A", ticker="PETR4")]
@@ -241,7 +192,7 @@ class TestListPositions:
 
 
 # ---------------------------------------------------------------------------
-# 6. position_alerts — alertas de stop/alvo p/ operações abertas
+# 5. position_alerts — alertas de stop/alvo p/ operações abertas
 # ---------------------------------------------------------------------------
 
 class TestPositionAlerts:

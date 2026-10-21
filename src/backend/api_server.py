@@ -542,7 +542,7 @@ def refresh_swing_status():
 
 
 # ---------------------------------------------------------------------------
-# API — diário de operações de swing (compras/vendas + controle de DARF)
+# API — diário de operações de swing (compras/vendas; vendas do mês em /api/darf)
 # ---------------------------------------------------------------------------
 
 @app.route("/api/swing/positions")

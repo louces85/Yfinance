@@ -9,16 +9,16 @@ e o que já vendeu (histórico). Persistido em ``data/swing_positions.json`` via
 A camada de cálculo é pura e testável isoladamente:
   - ``enrich_open``   → P&L flutuante (preço atual), %, dias na carteira, distância
                         do stop/alvo;
-  - ``enrich_closed`` → P&L realizado, %, valor da venda, dias entre compra e venda;
-  - ``darf_summary``  → soma das vendas do mês corrente vs. limite de isenção de IR
-                        do swing comum (R$ 20.000/mês), com status ok/warn/over.
+  - ``enrich_closed`` → P&L realizado, %, valor da venda, dias entre compra e venda.
+
+As vendas do mês contra o limite de isenção de IR ficam no ``darf_service``, que
+soma este diário com as vendas do botão ± da Carteira.
 
 Só ``list_positions``/``add``/``close``/``update``/``delete`` tocam o repositório.
 """
 
 from datetime import date, datetime
 
-from config import rules
 from repositories import stock_repository as repo
 
 REQUIRED_FIELDS = ("ticker", "qty", "entry_price", "entry_date")
@@ -87,39 +87,6 @@ def enrich_closed(pos):
     return out
 
 
-def darf_summary(positions, month):
-    """Soma o valor VENDIDO no ``month`` (YYYY-MM) e compara com o limite de
-    isenção mensal de IR do swing comum. Considera só posições fechadas cuja
-    ``exit_date`` cai no mês pedido."""
-    limit = rules.DARF_MONTHLY_LIMIT
-    warn = round(limit * rules.DARF_WARN_RATIO, 2)
-    total = 0.0
-    for p in positions:
-        if p.get("status") != "closed":
-            continue
-        ed = p.get("exit_date")
-        if not ed or ed[:7] != month:
-            continue
-        total += float(p["exit_price"]) * float(p["qty"])
-    total = round(total, 2)
-
-    if total >= limit:
-        status = "over"
-    elif total >= warn:
-        status = "warn"
-    else:
-        status = "ok"
-
-    return {
-        "month": month,
-        "total_sales": total,
-        "limit": limit,
-        "warn_threshold": warn,
-        "pct": round(total / limit * 100, 2) if limit else 0.0,
-        "status": status,
-    }
-
-
 def position_alerts(positions, prices):
     """Alertas de stop/alvo p/ posições abertas. ``prices`` é {ticker: preço atual}.
       - ``stop``   → preço <= stop  (cortar a perda);
@@ -158,8 +125,7 @@ def _current_price(ticker, prices, fallback):
 # ---------------------------------------------------------------------------
 
 def list_positions():
-    """Lista operações abertas (com P&L ao vivo) e fechadas (histórico), mais o
-    resumo de DARF do mês corrente."""
+    """Lista operações abertas (com P&L ao vivo) e fechadas (histórico)."""
     positions = repo.load_swing_positions()
     prices = repo.get_all_prices()
     fallback = {d.get("ticker"): d.get("price") for d in repo.load_swing_data()}
@@ -173,11 +139,9 @@ def list_positions():
             cur = _current_price(p["ticker"], prices, fallback)
             open_list.append(enrich_open(p, cur, today))
 
-    month = "%04d-%02d" % (today.year, today.month)
     return {
         "open": open_list,
         "closed": closed_list,
-        "darf": darf_summary(positions, month),
         "updated_at": datetime.now().isoformat(timespec="seconds"),
     }
 
