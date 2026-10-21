@@ -814,6 +814,8 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 /* ─── Swing: sub-abas + diário de operações ──────────────────────── */
 .swing-subtabs { display:flex; align-items:center; gap:6px; padding:10px 16px 0; }
 .sw-darf { margin:12px 16px 0; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 14px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.sw-darf:empty { display:none; }   /* sem dados (erro em /api/darf) → o card some */
+#ptDarfCard { margin:10px 12px; }  /* Carteira → Ações: alinhado à tabela (padding 12px) */
 .sw-darf-main { display:flex; flex-direction:column; gap:2px; min-width:200px; }
 .sw-darf-lbl { font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
 .sw-darf-val { font-size:15px; font-weight:700; }
@@ -1046,6 +1048,8 @@ td:first-child  { color: var(--muted); font-size: 12px; }
   </div>
 
   <div id="acoesSection">
+    <!-- Card "Vendido no mês" (vendas de ações: Carteira ± + Swing) — mesmo dado do #swDarfCard -->
+    <div id="ptDarfCard" class="sw-darf"></div>
     <div class="table-wrap" id="acoesTableWrap">
       <table id="portfolioTable">
         <thead>
@@ -1299,7 +1303,7 @@ td:first-child  { color: var(--muted); font-size: 12px; }
     <button class="tab-btn swtab-btn" data-swtab="historico" data-sub="1">Histórico</button>
   </div>
 
-  <!-- Card de DARF (vendas do mês) — visível em Operações/Histórico -->
+  <!-- Card "Vendido no mês" (vendas de ações: Carteira ± + Swing) — visível em Operações/Histórico -->
   <div id="swDarfCard" class="sw-darf" style="display:none"></div>
 
   <!-- ─── Sinais (lista automática) ─── -->
@@ -3502,7 +3506,7 @@ document.querySelectorAll('.tab-btn:not([data-sub])').forEach(btn => {
     document.getElementById('favoritosView').style.display  = tab === 'favoritos' ? '' : 'none';
     document.getElementById('radarView').style.display      = tab === 'radar'     ? '' : 'none';
     document.getElementById('swingView').style.display      = tab === 'swing'     ? '' : 'none';
-    if (tab === 'carteira')  { if (!_portfolioLoaded) loadPortfolio(); }
+    if (tab === 'carteira')  { if (!_portfolioLoaded) loadPortfolio(); else loadDarf(); }
     if (tab === 'favoritos') renderFavoritos();
     if (tab === 'radar')     renderRadarView();
     if (tab === 'swing')     { if (!_swingLoaded) loadSwing(); else renderSwingTable(); }
@@ -4220,7 +4224,7 @@ function renderSwingTable() {
 }
 
 // ═══ Swing — diário de operações (Minhas Operações / Histórico) ═══
-let _swingPositions = { open: [], closed: [], darf: null };
+let _swingPositions = { open: [], closed: [] };
 let _swingPositionsLoaded = false;
 
 document.querySelectorAll('.swtab-btn').forEach(function(btn) {
@@ -4234,13 +4238,14 @@ document.querySelectorAll('.swtab-btn').forEach(function(btn) {
     document.getElementById('swDarfCard').style.display         = tab === 'sinais'    ? 'none' : '';
     if (tab !== 'sinais') {
       if (!_swingPositionsLoaded) loadSwingPositions();
-      else renderSwingPositions();
+      else { renderSwingPositions(); loadDarf(); }   // card fresco: pode ter havido venda pelo ± da Carteira
     }
     if (tab === 'operacoes') _pollRadarAlerts();   // destaque de stop/alvo fresco
   });
 });
 
 async function loadSwingPositions() {
+  loadDarf();   // também roda depois de adicionar/vender/editar/excluir
   try {
     var res = await fetch('/api/swing/positions');
     _swingPositions = await res.json();
@@ -4290,28 +4295,53 @@ function _swToday() {
 }
 
 function renderSwingPositions() {
-  renderSwDarf();
   renderSwOpen();
   renderSwHist();
 }
 
-function renderSwDarf() {
-  var d = _swingPositions.darf;
-  var el = document.getElementById('swDarfCard');
+// ═══ Card "Vendido no mês" — vendas de ações do mês (Carteira ± + Swing) ═══
+// Um só dado (GET /api/darf) desenhado no Swing (#swDarfCard) e na Carteira → Ações (#ptDarfCard)
+let _darf = null;
+
+async function loadDarf() {
+  try {
+    var res = await fetch('/api/darf');
+    _darf = res.ok ? await res.json() : null;
+  } catch (e) { _darf = null; }
+  renderDarfCards();
+}
+
+function renderDarfCards() {
+  _renderDarfCard(document.getElementById('swDarfCard'), _darf);
+  _renderDarfCard(document.getElementById('ptDarfCard'), _darf);
+}
+
+// "09/10 BMEB4 2 × 74,92 = R$ 149,84 (Swing)" — uma linha do title do valor
+function _darfSaleLine(s) {
+  return _swDateBr(s.date).slice(0, 5) + ' ' + s.ticker + ' ' +
+    Number(s.qty).toLocaleString('pt-BR') + ' × ' +
+    Number(s.price).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+    ' = ' + _swMoney(s.value) + ' (' + (s.source === 'swing' ? 'Swing' : 'Carteira') + ')';
+}
+
+function _renderDarfCard(el, d) {
   if (!d) { el.innerHTML = ''; return; }
   var pct = Math.min(100, d.pct);
   var fill = d.status === 'over' ? 'var(--red)' : (d.status === 'warn' ? 'var(--yellow)' : 'var(--green)');
   var badgeTxt = d.status === 'over' ? 'Atenção: pode haver IR' : (d.status === 'warn' ? 'Perto do limite' : 'Isento');
+  var src = d.by_source || {};
+  var tip = (d.sales || []).map(_darfSaleLine).join('\n') || 'Nenhuma venda de ações neste mês';
   el.innerHTML =
     '<div class="sw-darf-main">' +
       '<span class="sw-darf-lbl">Vendido no mês (' + _ymLong(d.month) + ')</span>' +
-      '<span class="sw-darf-val">' + _swMoney(d.total_sales) +
+      '<span class="sw-darf-val" title="' + _ptEsc(tip) + '">' + _swMoney(d.total_sales) +
         ' <span style="font-size:11px;color:var(--muted)">de ' + _swMoney(d.limit) + '</span></span>' +
     '</div>' +
     '<div class="sw-darf-bar"><div class="sw-darf-fill" style="width:' + pct + '%;background:' + fill + '"></div></div>' +
     '<span class="sw-darf-badge sw-badge-' + d.status + '">' + badgeTxt + '</span>' +
     '<div style="flex-basis:100%;font-size:10px;color:var(--muted);margin-top:2px">' +
-      'Conta só as vendas deste diário de swing. Vendas de ações fora daqui (ex.: carteira de longo prazo) também somam ao limite de R$ 20.000/mês.' +
+      'Carteira ' + _swMoney(src.carteira || 0) + ' · Swing ' + _swMoney(src.swing || 0) +
+      ' — vendas de ações; FIIs não entram no limite.' +
     '</div>';
 }
 
@@ -4853,6 +4883,7 @@ function _finishPortfolioProgress(cb) {
 
 async function loadPortfolio() {
   _startPortfolioProgress();
+  loadDarf();   // card "Vendido no mês" da aba Ações, em paralelo com a carteira
   let json;
   try {
     const res = await fetch('/api/portfolio');
@@ -5028,6 +5059,7 @@ document.querySelectorAll('.ptab-btn').forEach(btn => {
       else requestAnimationFrame(syncStickyOffsets);
     } else {
       renderPortfolioSummary(tab === 'acoes' ? _acoesSummary : _fiisSummary);
+      if (tab === 'acoes') loadDarf();   // card fresco: pode ter havido venda no Swing
     }
   });
 });
@@ -5609,6 +5641,7 @@ function _ptFlash(msg) {
 
 // Recarrega a carteira sem trocar de sub-aba nem mostrar o overlay de carregamento
 async function _ptReloadAfterChange() {
+  loadDarf();   // venda pelo ± (ou desfazer) muda o "Vendido no mês"
   try {
     const res  = await fetch('/api/portfolio');
     const json = await res.json();
