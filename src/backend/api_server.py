@@ -37,6 +37,7 @@ from services import swing_service
 from services import swing_journal_service
 from services import portfolio_service
 from services import portfolio_operations_service
+from services import darf_service
 from services import history_dashboard_service
 from services import valuation_calculator
 from services.price_service import PriceService as _PriceService
@@ -588,6 +589,19 @@ def delete_swing_position(pos_id):
     if not ok:
         return jsonify({"error": "operacao nao encontrada"}), 404
     return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# API — vendido no mês (vendas de ações: Carteira ± + Swing) vs. limite de isenção
+# ---------------------------------------------------------------------------
+
+@app.route("/api/darf")
+def get_darf():
+    """Card "Vendido no mês" — o mesmo dado para a Carteira → Ações e o Swing."""
+    try:
+        return jsonify(darf_service.current_month())
+    except Exception as e:
+        return jsonify({"error": "Não foi possível somar as vendas do mês: %s" % e}), 500
 
 
 # ---------------------------------------------------------------------------
