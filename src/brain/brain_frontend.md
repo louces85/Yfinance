@@ -210,6 +210,14 @@ Antes de cada ticker (Ações e FIIs) há um botão **±** (`.pt-op-btn`, helper
 - O estado vem de `GET /api/portfolio` (`known_brokers`, `last_operation` e `brokers` por posição) e é aplicado por `_applyPortfolioJson(json)`, usado também por `loadPortfolio()` e `silentRefresh()`.
 - A conta do PM é sempre do backend (regra em `brain_calculations.md` §7.14).
 
+#### Card "Vendido no mês" (`#ptDarfCard`)
+
+No topo da sub-aba Ações (acima da tabela, fora do bloco sticky): o **mesmo card do Swing** (`#swDarfCard`), com o mesmo dado de `GET /api/darf` — soma das vendas de ações do mês feitas pelo ± e pelo diário de swing (regra em `brain_calculations.md` §7.15).
+
+- Desenho único: `renderDarfCards()` pinta os dois cards com `_renderDarfCard(el, d)` a partir do estado `_darf`, carregado por `loadDarf()`.
+- Linha de cima: "Vendido no mês (mês/ano)", "R$ X de R$ 20.000,00", barra e badge `Isento` / `Perto do limite` / `Atenção: pode haver IR`. Rodapé: "Carteira R$ A · Swing R$ B — vendas de ações; FIIs não entram no limite." O `title` do valor lista as vendas ("dd/mm TICKER qtd × preço = valor (fonte)").
+- `loadDarf()` roda ao abrir a Carteira (1ª carga e cada volta à aba), ao voltar para a sub-aba Ações e em `_ptReloadAfterChange()` (depois do ± e do desfazer). Sem dados (erro na API) o card some (`.sw-darf:empty`).
+
 #### Cards de Resumo da Carteira (`#portfolioSummary`)
 
 Renderizado por `renderPortfolioSummary(s)` em `index.html`. Exibido acima da tabela, atualizado ao trocar de aba (Ações / FIIs).
@@ -260,7 +268,7 @@ Renderizado por `renderPortfolioSummary(s)` em `index.html`. Exibido acima da ta
 - **Minhas Operações** (`#swOperacoesSection`) — diário de posições abertas com P&L ao vivo;
 - **Histórico** (`#swHistoricoSection`) — operações já vendidas.
 
-O **card de DARF** (`#swDarfCard`) aparece no topo de Operações/Histórico (oculto em Sinais). Ver §9.5.1.
+O **card "Vendido no mês"** (`#swDarfCard`, vendas de ações da Carteira ± + Swing) aparece no topo de Operações/Histórico (oculto em Sinais). Ver §9.5.1.
 
 **Fonte de dados:** `swing_data.json` gerado por `swing_service.py`. Atualizado automaticamente uma vez por dia (scheduler verifica a cada 1h se os dados têm > 23h) **ou sob demanda** pelo botão `⟳ Atualizar` do toolbar.
 
@@ -329,11 +337,11 @@ let _swingOnlySetup = true;
 
 **Propósito:** registrar manualmente o que o usuário comprou/vendeu no swing, com P&L, dias na carteira e controle de vendas do mês para fins de DARF.
 
-**Fonte de dados:** `GET /api/swing/positions` → `{ open, closed, darf }` (ver §endpoints no brain_architecture). Persistência em `swing_positions.json` via `swing_journal_service`. Posições abertas são enriquecidas com preço atual (`stock_prices.json`, fallback `swing_data.json`).
+**Fonte de dados:** `GET /api/swing/positions` → `{ open, closed }` (ver §endpoints no brain_architecture); o card de vendas do mês vem de `GET /api/darf`. Persistência em `swing_positions.json` via `swing_journal_service`. Posições abertas são enriquecidas com preço atual (`stock_prices.json`, fallback `swing_data.json`).
 
-**Estado JS:** `_swingPositions = { open, closed, darf }`, `_swingPositionsLoaded`. Carregado *lazy* na 1ª visita às sub-abas Operações/Histórico via `loadSwingPositions()`. Renderização: `renderSwingPositions()` → `renderSwDarf()` + `renderSwOpen()` + `renderSwHist()`.
+**Estado JS:** `_swingPositions = { open, closed }`, `_swingPositionsLoaded`. Carregado *lazy* na 1ª visita às sub-abas Operações/Histórico via `loadSwingPositions()` (que também chama `loadDarf()`). Renderização: `renderSwingPositions()` → `renderSwOpen()` + `renderSwHist()`; o card usa `renderDarfCards()`.
 
-**Card de DARF (`#swDarfCard`):** "Vendido no mês (mês/ano): R$ X de R$ 20.000" + barra de progresso + badge `Isento`/`Perto do limite`/`Atenção: pode haver IR` (status `ok`/`warn`/`over`). Limite e alerta em `rules.SWING_DARF_MONTHLY_LIMIT` / `SWING_DARF_WARN_RATIO`. A soma considera **apenas as vendas deste diário de swing** — o card exibe um aviso de que vendas de ações fora daqui (ex.: carteira de longo prazo) também contam para o limite de R$ 20.000/mês (decisão consciente do usuário: não há fonte confiável de vendas de longo prazo, pois a B3 só fornece a custódia, que é um snapshot de posições, não um extrato de negociação).
+**Card "Vendido no mês" (`#swDarfCard`):** o mesmo card da Carteira → Ações (`#ptDarfCard`, ver §9.2), com o mesmo dado de `GET /api/darf`: soma das vendas de **ações** do mês feitas pelo botão ± da Carteira **e** por este diário (FIIs fora), contra o limite de R$ 20.000 (`rules.DARF_MONTHLY_LIMIT` / `DARF_WARN_RATIO`). Rodapé com o detalhamento "Carteira R$ A · Swing R$ B". `loadDarf()` roda ao abrir Operações/Histórico e depois de adicionar, vender, editar ou excluir. Revisão de 2026-10-21: antes o card somava só este diário (não havia fonte de vendas de longo prazo); desde o botão ± o diário `portfolio_operations.json` é essa fonte.
 
 **Tabela Minhas Operações (`#swOpenTbody`):** Ativo · Qtd · Entrada · Preço atual · Valor atual (R$) (`qty × current_price`, "—" sem preço) · P&L (R$) · P&L % · Stop · Alvo · Compra (data) · Dias · ações (Vender / ✎ Editar / ✕ Excluir). Distância % do stop/alvo nos `title` das células Stop/Alvo. P&L verde/vermelho.
 

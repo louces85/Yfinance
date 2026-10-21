@@ -176,8 +176,9 @@ YFINANCE_REFACTOR/
     │   ├── decision_service.py     ← Gera decision_stocks.json (30 min)
     │   ├── portfolio_service.py    ← Lê B3 XLS e calcula posições (consolidate = fonte única do PM)
     │   ├── portfolio_operations_service.py ← Botão ± da Carteira: prévia, gravação, diário e desfazer
+    │   ├── darf_service.py         ← Vendido no mês: vendas de ações (Carteira ± + Swing) vs. limite de isenção
     │   ├── market_service.py       ← Índices de mercado via yfinance (30 min)
-    │   └── swing_journal_service.py ← Diário de operações de swing (compra/venda + P&L + DARF)
+    │   └── swing_journal_service.py ← Diário de operações de swing (compra/venda + P&L)
     │
     ├── tests/
     │   ├── conftest.py
@@ -631,12 +632,15 @@ lado, qtd, preço, data, corretora, antes/depois, lucro realizado, `file`, `row`
 | `/api/swing/chart/<ticker>` | GET | yfinance (live) | Séries de indicadores p/ gráfico |
 | `/api/swing/refresh` | POST | swing_service | Força run() em background (guard `_do_swing_run`) |
 | `/api/swing/refresh/status` | GET | flag + swing_data | `{running, updated_at}` p/ polling do frontend |
-| `/api/swing/positions` | GET | swing_journal_service | `{open, closed, darf}` — P&L ao vivo + vendas do mês |
+| `/api/swing/positions` | GET | swing_journal_service | `{open, closed}` — P&L ao vivo |
 | `/api/swing/positions` | POST | swing_positions.json | Cria operação aberta (campos: ticker, qty, entry_price, entry_date, stop, target) |
 | `/api/swing/positions/<id>/close` | POST | swing_positions.json | Registra venda (exit_price, exit_date) → move p/ histórico |
 | `/api/swing/positions/<id>` | PUT/DELETE | swing_positions.json | Edita / exclui operação |
+| `/api/darf` | GET | darf_service | Vendido no mês: vendas de ações do mês (Carteira ± + Swing) vs. limite de isenção — `{month, total_sales, by_source, sales, limit, warn_threshold, pct, status}` |
 
-**Diário de swing (DARF):** `swing_journal_service` enriquece operações abertas com preço atual (`get_all_prices()`, fallback p/ `swing_data.json`), calcula P&L flutuante/realizado e soma as **vendas do mês corrente** vs. o limite de isenção do swing comum (`SWING_DARF_MONTHLY_LIMIT` = R$ 20.000; alerta em `SWING_DARF_WARN_RATIO` = 90%). Status `ok`/`warn`/`over`.
+**Diário de swing:** `swing_journal_service` enriquece operações abertas com preço atual (`get_all_prices()`, fallback p/ `swing_data.json`) e calcula P&L flutuante/realizado.
+
+**Vendido no mês:** `darf_service` soma as vendas de **ações** do mês corrente dos dois diários — botão ± da Carteira (`portfolio_operations.json`, sem as desfeitas) e swing (`swing_positions.json`, fechadas) — vs. o limite de isenção (`DARF_MONTHLY_LIMIT` = R$ 20.000; alerta em `DARF_WARN_RATIO` = 90%). Status `ok`/`warn`/`over`. Fórmula em `brain_calculations.md` §7.15.
 
 **Scheduler:**
 ```python

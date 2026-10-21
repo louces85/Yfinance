@@ -628,7 +628,7 @@ Indicadores crus de série (MACD/BB/MAs completos) **não estão neste JSON**; f
 
 ---
 
-### 7.13 Diário de Operações de Swing — P&L, Dias, DARF e Alertas
+### 7.13 Diário de Operações de Swing — P&L, Dias e Alertas
 
 **Implementação:** `swing_journal_service.py` (funções puras, testadas em `tests/test_swing_journal_service.py`). Operações em `data/swing_positions.json`; `status` ∈ `open` | `closed`. Distingue-se do `swing_service.py`, que gera **sinais** automáticos — aqui ficam as operações que o usuário efetivamente comprou/vendeu.
 
@@ -652,17 +652,7 @@ sale_value   = saida × qtd
 days_held    = (data_venda − data_compra).days
 ```
 
-**DARF — vendas do mês** (`darf_summary`): soma `saida × qtd` das posições **fechadas cuja `exit_date` cai no mês corrente** (conta só as ações deste diário — ver caveat no `brain_frontend.md`):
-
-```python
-total_sales = Σ (saida × qtd)   para status == closed e exit_date no mês
-limit  = SWING_DARF_MONTHLY_LIMIT          # 20000.0
-warn   = limit × SWING_DARF_WARN_RATIO     # 0.9 → 18000.0
-status = "over" se total_sales ≥ limit
-         "warn" se total_sales ≥ warn
-         "ok"   caso contrário
-```
-Regra fiscal: o swing comum (mercado à vista) é **isento de IR** enquanto as vendas de **ações** do mês ≤ R$ 20.000; acima disso, o lucro é tributado em 15%. FIIs e day trade têm regime próprio e **não** entram nessa conta.
+**Vendas do mês (limite de isenção):** as vendas fechadas deste diário entram no card "Vendido no mês" junto com as vendas do botão ± da Carteira — ver §7.15.
 
 **Alertas de stop/alvo** (`position_alerts`; só posições ABERTAS, preço ao vivo):
 
@@ -704,6 +694,35 @@ PM 4,896445; depois venda 50 a 5,40 → 1.961 ações, PM 4,896445 (mantido), lu
 **Validações:** venda ≤ saldo da corretora escolhida; venda não pode ter data anterior a outra
 operação do ticker e compra não pode ter data anterior a uma venda (o PM gravado na venda ficaria
 errado). Taxas/emolumentos não entram (lançar o preço já com a taxa, se quiser).
+
+---
+
+### 7.15 Vendido no Mês — Limite de Isenção de IR (Carteira ± + Swing)
+
+**Implementação:** `darf_service.py` (`monthly_summary` pura + `current_month`; testes em `tests/test_darf_service.py`). Servido em `GET /api/darf` e exibido no mesmo card na Carteira → Ações (`#ptDarfCard`) e no Swing (`#swDarfCard`).
+
+Soma as vendas de **ações** do mês corrente registradas pelo app nas duas fontes:
+
+| Fonte | Entra quando | Valor |
+|---|---|---|
+| Carteira (`portfolio_operations.json`) | `side == "sell"`, `undone_at` vazio, `date` no mês | `qty × price` |
+| Swing (`swing_positions.json`) | `status == "closed"`, `exit_date` no mês | `qty × exit_price` |
+
+```python
+total_sales = round(Σ valores, 2)     # by_source = {carteira, swing}, cada um com 2 casas
+limit  = DARF_MONTHLY_LIMIT           # 20000.0
+warn   = limit × DARF_WARN_RATIO      # 0.9 → 18000.0
+status = "over" se total_sales ≥ limit
+         "warn" se total_sales ≥ warn
+         "ok"   caso contrário
+```
+
+- **Só ações:** ticker em `stocks_list.json` (mesma regra que separa Ações × FIIs na Carteira; `valuations.json` ⊂ `stocks_list`). FIIs (20%, sem isenção) e ETFs ficam de fora nas duas fontes.
+- Compras, swing aberto e operação desfeita (`undone_at`) não entram.
+- **Regra fiscal:** vendas de ações no mercado à vista até R$ 20.000 no mês (todas as vendas do CPF) são **isentas de IR**; acima disso, o lucro é tributado em 15%. Day trade tem regime próprio e não entra.
+- **Limitações:** venda registrada nos dois diários conta duas vezes; venda lançada à mão no Calc (sem o ±) não entra.
+
+**Exemplo** (out/2026): GOAU4 200 × 11,83 (±) + BMEB4 2 × 74,92 (swing) = R$ 2.515,84 → 12,58% do limite, `ok`.
 
 ---
 
@@ -1024,9 +1043,9 @@ def _is_best(sector_info):
 | Corte nota B | score ≥ 50 | `GRADE_B = 50` |
 | Regime fraco (fração em BAIXA) | ≥ 50% | `REGIME_WEAK_BAIXA_RATIO = 0.50` |
 | Penalidade de regime (REVERSAL fora de ALTA) | −20 | `W_REGIME_PENALTY = 20` |
-| **Diário / DARF** | | |
-| Limite de isenção mensal | R$ 20.000 | `SWING_DARF_MONTHLY_LIMIT = 20000.0` |
-| Alerta (warn) do DARF | 90% → R$ 18.000 | `SWING_DARF_WARN_RATIO = 0.9` |
+| **Diário / Vendido no mês** | | |
+| Limite de isenção mensal (vendas de ações: Carteira ± + Swing) | R$ 20.000 | `DARF_MONTHLY_LIMIT = 20000.0` |
+| Alerta (warn) do card Vendido no mês | 90% → R$ 18.000 | `DARF_WARN_RATIO = 0.9` |
 | Alerta de stop | preço ≤ stop | `position_alerts` (op. aberta) |
 | Alerta de alvo | preço ≥ target | `position_alerts` (op. aberta) |
 
