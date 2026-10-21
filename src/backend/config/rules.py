@@ -167,11 +167,12 @@ GRADE_B                  = 50     # score >= 50 → nota B (senão C)
 REGIME_WEAK_BAIXA_RATIO  = 0.50   # fração de ativos em BAIXA p/ o mercado ser "fraco"
 W_REGIME_PENALTY         = 20     # pontos subtraídos do REVERSAL contra-tendência em regime fraco
 
-# --- Diário de operações de swing: controle de DARF ---
-# Swing trade comum (mercado à vista): vendas de ações até este limite no mês
-# são ISENTAS de IR. Acima disso, o lucro é tributado em 15%.
-SWING_DARF_MONTHLY_LIMIT = 20000.0  # limite de isenção mensal (R$)
-SWING_DARF_WARN_RATIO    = 0.9      # alerta a partir de 90% do limite (R$ 18.000)
+# --- Vendido no mês: limite de isenção de IR (Carteira ± + Swing) ---
+# Mercado à vista: vendas de AÇÕES até este limite no mês (somando o botão ± da
+# Carteira e o diário de swing) são ISENTAS de IR. Acima disso, o lucro é
+# tributado em 15%. FIIs e ETFs não entram.
+DARF_MONTHLY_LIMIT = 20000.0  # limite de isenção mensal (R$)
+DARF_WARN_RATIO    = 0.9      # alerta a partir de 90% do limite (R$ 18.000)
 
 # --- Carteira: operações ± (compra/venda) gravadas na planilha de custódia ---
 CUSTODY_BACKUP_KEEP        = 30    # backups da planilha mantidos em data/B3/backups/

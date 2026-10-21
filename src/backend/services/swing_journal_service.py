@@ -91,8 +91,8 @@ def darf_summary(positions, month):
     """Soma o valor VENDIDO no ``month`` (YYYY-MM) e compara com o limite de
     isenção mensal de IR do swing comum. Considera só posições fechadas cuja
     ``exit_date`` cai no mês pedido."""
-    limit = rules.SWING_DARF_MONTHLY_LIMIT
-    warn = round(limit * rules.SWING_DARF_WARN_RATIO, 2)
+    limit = rules.DARF_MONTHLY_LIMIT
+    warn = round(limit * rules.DARF_WARN_RATIO, 2)
     total = 0.0
     for p in positions:
         if p.get("status") != "closed":
