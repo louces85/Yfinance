@@ -992,6 +992,7 @@ td:first-child  { color: var(--muted); font-size: 12px; }
       <th data-col="#">#</th>
       <th data-col="ticker" class="col-ticker">Ativo</th>
       <th data-col="price_now">Preço (R$)</th>
+      <th data-col="dy_real" title="DY Real — dividendo médio de 5 anos (ponderado por recência) ÷ preço atual">DYR (%)</th>
       <th data-col="price_target_6pct">Alvo Bazin (R$)</th>
       <th data-col="gain_pct">Potencial (%)</th>
       <th data-col="price_min_6m">Mín. 6m (R$)</th>
@@ -1060,6 +1061,7 @@ td:first-child  { color: var(--muted); font-size: 12px; }
             <th data-ptcol="pt_pct" title="% do ativo frente ao patrimônio total de Ações" style="text-align:center">PT %</th>
             <th data-ptcol="preco_medio">PM (R$)</th>
             <th data-ptcol="preco_atual">Preço (R$)</th>
+            <th data-ptcol="dy_real" title="DY Real — dividendo médio de 5 anos (ponderado por recência) ÷ preço atual">DYR (%)</th>
             <th data-ptcol="total_investido">Investido (R$)</th>
             <th data-ptcol="valor_atual">Valor (R$)</th>
             <th data-ptcol="retorno">Retorno (R$)</th>
@@ -1575,6 +1577,7 @@ function renderTable() {
            target="_blank" onclick="event.stopPropagation()">${s.ticker}</a>${priceUnavailableIcon(s)}${silverIcon}${goldIcon}${bronzeIcon}${buffettSealIcon}
       </td>
       <td>${fmt2(s.price_now)}</td>
+      <td class="pos">${s.dy_real != null ? s.dy_real.toFixed(2) : nd()}</td>
       <td>${fmt2(s.price_target_6pct)}</td>
       <td class="${gainClass}">${s.gain_pct != null && s.gain_pct >= 0 ? '+' + s.gain_pct.toFixed(2) : nd()}</td>
       <td>${fmt2(s.price_min_6m)}</td>
@@ -5023,6 +5026,7 @@ function renderPortfolioTable() {
       <td style="text-align:center;color:#fff">${_ptTotal > 0 && p.valor_atual != null ? (p.valor_atual / _ptTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(p.preco_medio)}</td>
       <td>${fmtBRLv(p.preco_atual)}</td>
+      <td class="pos">${p.dy_real != null ? p.dy_real.toFixed(2) : nd()}</td>
       <td>${fmtBRLv(p.total_investido)}</td>
       <td>${fmtBRLv(p.valor_atual)}</td>
       <td class="${retCls}">${p.retorno != null ? fmtBRLv(p.retorno) : nd()}</td>
