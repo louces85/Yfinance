@@ -42,6 +42,7 @@ Cada item mostra: label / valor / variação % do dia (verde se positiva, vermel
 | `#` | índice | Posição no ranking |
 | `Ativo` | `ticker` | Ticker com ícones de medalhas e selos |
 | `Preço (R$)` | `price_now` | Preço atual (Google Finance, cache 30 min) |
+| `DYR (%)` | `dy_real` | DY Real: `avg_dividends_5y` ÷ preço atual × 100 — mesmo valor do card DY Real do modal (verde, como na sub-aba FIIs) |
 | `Alvo Bazin (R$)` | `price_target_6pct` | Preço justo pelo critério Bazin 6% |
 | `Potencial (%)` | `gain_pct` | Upside até o alvo Bazin |
 | `Mín. 6m (R$)` | `price_min_6m` | Mínimo de preço dos últimos 6 meses |
@@ -94,7 +95,7 @@ Ao clicar em qualquer ativo no Screening, Carteira ou Favoritos, abre o modal co
 | Target 6% | `dec.price_target_6pct` | verde | Bazin/Barsi |
 | Target 8% | `dec.price_target_8pct` | amarelo | zona agressiva |
 | Potencial | `dec.gain_pct` | verde se ≥0 | upside até Target 6% |
-| DY Real | `dec.dy_real` | verde | yield últimos 12m / preço atual |
+| DY Real | `dec.dy_real` | verde | `avg_dividends_5y` / preço atual (`decision_service`). Fora do screening (`_decFromVal`): `val.dy_real` do `valuations.json` = soma 12m / preço da apuração. O `tip` do card ainda fala em "últimos 12 meses" |
 | Payout | `dec.payout` | 🔴 se >100% | com linha FCF quando disponível |
 | Acumulação 6m | `dec.accumulation_score` | gradiente | % pregões Barsi |
 | Acumulação 30d | calculado | gradiente | mesmo critério, janela 1 mês |
@@ -170,6 +171,7 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 | `PT %` | calculado | % do portfólio total (valor_atual / total_atual) |
 | `PM (R$)` | `preco_medio` | Preço médio de compra |
 | `Preço (R$)` | `preco_atual` | Preço atual |
+| `DYR (%)` | `dy_real` | DY Real com o preço da linha: `avg_dividends_5y` ÷ `preco_atual` × 100 (`_refresh_price_derived`, mesma fórmula do `decision_service`; vale também para FORA_CRITERIOS) |
 | `Investido (R$)` | `total_investido` | Total investido (Qtd × PM) |
 | `Valor (R$)` | `valor_atual` | Valor atual (Qtd × Preço) |
 | `Retorno (R$)` | `retorno` | Lucro/prejuízo em R$ |
