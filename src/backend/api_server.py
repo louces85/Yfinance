@@ -38,6 +38,7 @@ from services import swing_journal_service
 from services import portfolio_service
 from services import portfolio_operations_service
 from services import darf_service
+from services import dividend_service
 from services import history_dashboard_service
 from services import valuation_calculator
 from services.price_service import PriceService as _PriceService
@@ -178,14 +179,10 @@ def history(ticker):
 
 @app.route("/api/dividends_ytd/<ticker>")
 def dividends_ytd(ticker):
-    current_year = datetime.now().year
-    try:
-        yf_ticker = yfinance.Ticker(f"{ticker.upper()}.SA")
-        divs = yf_ticker.dividends
-        ytd = float(divs[divs.index.year == current_year].sum())
-        return jsonify({"year": current_year, "paid": round(ytd, 4)})
-    except Exception as e:
-        return jsonify({"year": current_year, "paid": 0.0})
+    """Gráfico "Dividendos por ano" do modal. Lê o mesmo cache da mini-coluna da
+    Carteira (dividend_service); falha do yfinance → 0.0, como sempre foi."""
+    paid = dividend_service.ytd_paid(ticker.upper())
+    return jsonify({"year": datetime.now().year, "paid": paid if paid is not None else 0.0})
 
 
 # ---------------------------------------------------------------------------
