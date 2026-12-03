@@ -17,6 +17,7 @@ from repositories import custody_repository
 from repositories import stock_repository as repo
 from services.price_service import PriceService
 from services import valuation_calculator
+from services import dividend_service
 from services.decision_service import _calc_unified_rank, _calc_zone, _safe_float
 import json as _json
 
@@ -226,6 +227,10 @@ def load() -> dict:
     prices_cache = {t: (all_prices.get(t) or {}).get("price_now") for t in tickers_needed}
     price_unavailable = {t for t in tickers_needed if (all_prices.get(t) or {}).get("fetch_failed")}
 
+    # ── Proventos do ano por ação (mini-coluna da Carteira → Ações) ──
+    # Mesmo cache do gráfico do modal; None quando o yfinance falha para o ticker
+    div_ytd = dividend_service.ytd_paid_many([r[0] for r in rows])
+
     positions       = []
     total_investido = 0.0
     total_atual     = 0.0
@@ -328,6 +333,7 @@ def load() -> dict:
 
         position["price_unavailable"] = ticker in price_unavailable
         position["brokers"] = consolidated[ticker]["brokers"]
+        position["div_ytd"] = div_ytd.get(ticker)
         positions.append(position)
         total_investido += total_inv
         total_atual     += valor_atual  # já recalculado com preço do cache
