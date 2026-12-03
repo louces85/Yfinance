@@ -64,7 +64,7 @@ Para cada ação da carteira, com `pago` = proventos por ação com data ex no a
 
 | Unidade | Mudança |
 |---|---|
-| `services/dividend_service.py` *(novo)* | `ytd_paid(ticker) -> Optional[float]`: soma por ação dos proventos com data ex no ano corrente (yfinance `.dividends`), arredondada a 4 casas; série vazia → `0.0`; erro → `None`. Cache em memória por ticker (ano, valor, instante da busca), protegido por lock; vale enquanto o ano for o mesmo e a idade for menor que `DIV_YTD_CACHE_HOURS`. Erro não entra no cache (a próxima chamada tenta de novo). `ytd_paid_many(tickers) -> dict`: `ytd_paid` em paralelo (8 threads) → `{ticker: valor ou None}` |
+| `services/dividend_service.py` *(novo)* | `ytd_paid(ticker) -> Optional[float]`: soma por ação dos proventos com data ex no ano corrente (yfinance `.dividends`), arredondada a 4 casas; ano sem provento ainda → `0.0`; erro **ou série vazia** → `None` (o yfinance 0.2.61 devolve série vazia, sem exceção, quando a consulta falha em silêncio; ação com média de 5 anos sempre tem série). Cache em memória por ticker (ano, valor, instante da busca), protegido por lock; vale enquanto o ano for o mesmo e a idade for menor que `DIV_YTD_CACHE_HOURS`. Erro não entra no cache (a próxima chamada tenta de novo). `ytd_paid_many(tickers) -> dict`: `ytd_paid` em paralelo (8 threads) → `{ticker: valor ou None}` |
 | `config/rules.py` | `DIV_YTD_CACHE_HOURS = 6` |
 | `services/portfolio_service.py` | `load()` chama `dividend_service.ytd_paid_many()` com os tickers de ações e grava `div_ytd` em cada posição de ação (qualificadas e FORA_CRITERIOS). FIIs não recebem o campo |
 | `api_server.py` | `GET /api/dividends_ytd/<ticker>` passa a usar `dividend_service.ytd_paid()`. Contrato inalterado: `{"year": ano, "paid": valor}`, com `paid: 0.0` quando o serviço devolve `None` — o modal continua igual |
@@ -106,7 +106,8 @@ ações da carteira passa a receber o valor já em cache.
 
 - `tests/test_dividend_service.py` *(novo)*, com o yfinance simulado:
   - soma só os eventos do ano corrente (série com 2025 e 2026);
-  - série vazia → `0.0`;
+  - ano sem provento ainda (série só com anos anteriores) → `0.0`;
+  - série vazia → `None` (falha silenciosa do yfinance), fora do cache;
   - erro do yfinance → `None`, e a chamada seguinte consulta de novo;
   - segunda chamada dentro da validade não consulta o yfinance;
   - validade vencida → consulta de novo;
