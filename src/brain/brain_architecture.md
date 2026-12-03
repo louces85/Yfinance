@@ -143,6 +143,7 @@ os.replace(tmp_path, final_path)  # Operação atômica no Linux
 | swing_data | 1× por dia | `_swing_update_loop` verifica a cada 1h se dados > 23h — evita 127 calls yfinance a cada 30 min |
 | swing_data (manual) | sob demanda | `POST /api/swing/refresh` força a coleta agora (botão ⟳ no toolbar Swing), ignorando a regra das 23h. Roda em background (1-3 min) |
 | swing/chart on-demand | por clique | `GET /api/swing/chart/<ticker>` busca yfinance na hora (~1–2s) |
+| Proventos do ano (`div_ytd`) | 6 h (cache em memória) | `dividend_service`: a mini-coluna da Carteira → Ações e o gráfico do modal leem o mesmo cache; a recarga de 30 min da Carteira não consulta o yfinance de novo |
 
 ---
 
@@ -177,6 +178,7 @@ YFINANCE_REFACTOR/
     │   ├── portfolio_service.py    ← Lê B3 XLS e calcula posições (consolidate = fonte única do PM)
     │   ├── portfolio_operations_service.py ← Botão ± da Carteira: prévia, gravação, diário e desfazer
     │   ├── darf_service.py         ← Vendido no mês: vendas de ações (Carteira ± + Swing) vs. limite de isenção
+    │   ├── dividend_service.py     ← Proventos do ano por ação (yfinance, data ex) com cache em memória — Carteira + modal
     │   ├── market_service.py       ← Índices de mercado via yfinance (30 min)
     │   └── swing_journal_service.py ← Diário de operações de swing (compra/venda + P&L)
     │
@@ -225,6 +227,7 @@ BASIN_MAX     = 0.08   # Yield-alvo agressivo (compra forte — Barsi)
 P_L_MAX       = 15.0   # P/L máximo (Graham)
 P_VP_MAX      = 1.5    # P/VP máximo (Graham)
 WEIGHTED_SCORE_MAX = 40.0  # Soma dos pesos → normalizado para 100
+DIV_YTD_CACHE_HOURS = 6    # Validade do cache de proventos do ano (dividend_service)
 ```
 
 ---
@@ -543,8 +546,9 @@ Lê o arquivo XLS de custódia exportado da B3 e enriquece com análise fundamen
 3. Consolida por ticker com `consolidate(rows)`: compras (Qtd > 0) e vendas (Qtd < 0) de todas as corretoras; PM = Σ Total ÷ Σ Qtd; ticker com Qtd ≤ 0 sai da carteira
 4. Separa Ações de FIIs
 5. **Para ações**: busca valuation pré-calculado + preços em paralelo (10 workers)
-6. **Para FIIs**: busca `dividends_sum_12m` via yfinance em paralelo (8 workers)
-7. Calcula: valor_atual, retorno R$/%, DY s/PM, `unified_rank`
+6. **Para ações**: proventos do ano por ação via `dividend_service.ytd_paid_many()` (8 workers, cache 6 h) → campo `div_ytd` (mini-coluna da Carteira)
+7. **Para FIIs**: busca `dividends_sum_12m` via yfinance em paralelo (8 workers)
+8. Calcula: valor_atual, retorno R$/%, DY s/PM, `unified_rank`
 
 **Recomendações geradas:**
 ```
@@ -616,14 +620,14 @@ lado, qtd, preço, data, corretora, antes/depois, lucro realizado, `file`, `row`
 |----------|--------|-------|-----------|
 | `/api/decision` | GET | decision_stocks.json | Lista principal de decisões |
 | `/api/market` | GET | market_data.json | Índices de mercado (IBOV, USD, S&P, Ouro) |
-| `/api/portfolio` | GET | B3 XLS + valuations | Carteira com análise (+ `brokers` por posição, `known_brokers`, `last_operation`) |
+| `/api/portfolio` | GET | B3 XLS + valuations | Carteira com análise (+ `brokers` e `div_ytd` por posição, `known_brokers`, `last_operation`) |
 | `/api/portfolio/operations/preview` | POST | custódia (leitura) | Botão ±: valida e devolve antes/depois, lucro realizado e avisos, sem gravar |
 | `/api/portfolio/operations` | POST | custódia + diário | Botão ±: grava a compra/venda como linha nova na planilha (400 validação, 409 conflito, 500 gravação) |
 | `/api/portfolio/operations/undo` | POST | backup + diário | Desfaz a última operação ± (só se a planilha não mudou depois) |
 | `/api/chart/<ticker>` | GET | yfinance (live) | OHLCV 6 meses para gráfico |
 | `/api/history/<ticker>` | GET | stock_history.json | Histórico de dividendos/preços |
 | `/api/valuation/<ticker>` | GET | valuations.json | Valuation detalhado |
-| `/api/dividends_ytd/<ticker>` | GET | yfinance (live) | Dividendos acumulados no ano |
+| `/api/dividends_ytd/<ticker>` | GET | yfinance via `dividend_service` (cache 6 h) | Proventos por ação com data ex no ano (gráfico do modal); falha → `paid: 0.0` |
 | `/api/favoritos` | GET/POST | favoritos.json | Lista de favoritos |
 | `/api/radar` | GET/POST | radar.json | Alertas de preço |
 | `/api/radar/alerts` | GET | radar + prices + swing_positions | Alertas disparados. Mescla os alertas do Radar (`buy`/`sell`) com os de **stop/alvo das operações de swing abertas** (`type` `stop`/`target`, `source: "swing"`, com `id` da operação) via `swing_journal_service.position_alerts()`, usando preço ao vivo |
@@ -707,6 +711,21 @@ Busca 4 índices via `yfinance.fast_info` (sem download de histórico — rápid
 **Funções:** `fetch()` → busca + salva (atomic write) | `load()` → lê do disco
 
 **Atualização:** a cada 30 min, chamado em `_run_decision()` no scheduler do `api_server.py`.
+
+---
+
+### 5.13 `services/dividend_service.py` — Proventos do Ano (YTD)
+
+Proventos **por ação** com data ex no ano corrente, via `yfinance.Ticker("<T>.SA").dividends`. O yfinance indexa pela data ex: "pago no ano" pode incluir provento que só cai no caixa no ano seguinte.
+
+| Função | Retorno |
+|---|---|
+| `ytd_paid(ticker)` | soma do ano (4 casas); `0.0` se ainda não houve provento no ano; `None` se o yfinance falhou **ou devolveu série vazia** (é assim que ele falha em silêncio: `raise_errors=False`) |
+| `ytd_paid_many(tickers)` | `{ticker: valor ou None}`, em paralelo (8 threads) |
+
+**Cache em memória** por ticker `(ano, valor, instante)`, com lock: vale enquanto o ano for o mesmo e a idade for menor que `rules.DIV_YTD_CACHE_HOURS` (6 h). Falha não entra no cache. Reiniciar o servidor esvazia.
+
+**Quem usa:** `portfolio_service.load()` (campo `div_ytd` das ações → mini-coluna da Carteira) e `GET /api/dividends_ytd/<ticker>` (gráfico do modal). Como o cache é o mesmo, os dois mostram o mesmo número.
 
 ---
 
@@ -817,6 +836,7 @@ Browser   api_server   portfolio_service   repo    ThreadPool   yfinance   Googl
    │           │               │             │         ├────────────────────────►│
    │           │               │             │         │◄── price_now ──────────┤
    │           │               │◄── prices[] ┤         │            │            │
+   │           │               │  [8 workers — proventos do ano das ações (dividend_service, cache 6 h)]
    │           │               │  [8 workers paralelos — FII dividendos]         │
    │           │               ├────────────────────────────────────►│            │
    │           │               │  calc: retorno, DY s/PM, BRank, recomendações   │

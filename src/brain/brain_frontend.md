@@ -166,7 +166,7 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 
 | Coluna | Campo JSON | Descrição |
 |--------|-----------|-----------|
-| `Ativo` | `ticker` | Ticker (+ ⚠ se `price_unavailable`) |
+| `Ativo` | `ticker`, `div_ytd` | Ticker + mini-coluna de proventos do ano (ver abaixo) + ⚠ se `price_unavailable` |
 | `Qtd` | `qtd` | Quantidade de ações |
 | `PT %` | calculado | % do portfólio total (valor_atual / total_atual) |
 | `PM (R$)` | `preco_medio` | Preço médio de compra |
@@ -196,6 +196,22 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 **Sort:** clique nos headers (`data-ptcol` attribute). Default: `retorno_pct ASC`.
 
 **Badge Sinal clicável:** clicar no badge COMPRA / FORTE / MONITORAR / CARO na coluna Sinal chama `openSwingChart(ticker)` — abre o modal de gráfico de indicadores técnicos. O badge "Fora critérios" não é clicável. Clicar no restante da linha abre o modal de detalhe normalmente.
+
+#### Mini-coluna de proventos do ano (coluna Ativo)
+
+Logo após o ticker (antes do ⚠) há uma coluninha de 10×22 px (`.pt-divcol`, helper `ptDivYtdCol(p)`) com o mesmo empilhamento da barra do ano corrente no gráfico *Dividendos por ano* do modal:
+
+| Situação | Mini-coluna (de baixo para cima) |
+|---|---|
+| pago < média 5a | laranja (pago ÷ média) + azul (falta) |
+| pago ≥ média 5a | verde (média ÷ pago) + dourado (excedente) |
+| sem média e pago > 0 | toda laranja |
+| sem média e nada pago, ou falha do yfinance | sem mini-coluna |
+
+- **Dados:** `div_ytd` (proventos por ação com **data ex** no ano corrente, yfinance) e `avg_dividends_5y`, os dois de `GET /api/portfolio`. `div_ytd` vem do `dividend_service`, o mesmo cache (6 h) que o gráfico do modal lê em `/api/dividends_ytd/<ticker>`; por isso tabela e modal mostram o mesmo valor. `null` quando o yfinance falhou.
+- **Tooltip** (`data-tip`): "Proventos AAAA (por ação)", pago (com % da média), falta ou excedente, média 5 anos e "Pela data ex (yfinance), como no modal".
+- **Alinhamento:** o ticker tem largura mínima (`.pt-ticker-name .ticker-link`), então as mini-colunas ficam umas sob as outras.
+- Só na sub-aba Ações (FIIs não têm média de 5 anos). Clicar na mini-coluna abre o modal, como o resto da linha.
 
 #### Botão ± — Comprar / vender (grava na planilha de custódia)
 
