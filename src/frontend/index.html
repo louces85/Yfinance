@@ -849,6 +849,15 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 .pt-op-btn:hover { color:var(--blue); border-color:var(--blue); background:rgba(88,166,255,.14); }
 .pt-ticker-cell { display:inline-flex; align-items:center; gap:8px; }
 #portfolioTable th.col-ticker, #fiiTable th.col-ticker { padding-left:38px; }   /* "Ativo" alinhado ao ticker: 8 + 22 + 8 */
+/* Carteira → Ações: mini-coluna de proventos do ano — mesmo empilhamento da barra do ano no modal */
+.pt-ticker-name { display:inline-flex; align-items:center; gap:6px; }
+.pt-ticker-name .ticker-link { min-width:52px; }   /* mini-colunas alinhadas umas sob as outras */
+.pt-divcol { display:inline-flex; flex-direction:column-reverse; flex:none; width:10px; height:22px; border:1px solid var(--border); border-radius:3px; overflow:hidden; cursor:help; }
+.pt-divseg { display:block; flex:none; width:100%; }
+.pt-divseg.paid   { background:rgba(255,165,0,.75); }  /* laranja: pago no ano */
+.pt-divseg.rest   { background:rgba(56,139,253,.3); }  /* azul: falta para a média de 5 anos */
+.pt-divseg.proj   { background:rgba(57,211,83,.5); }   /* verde: média atingida */
+.pt-divseg.excess { background:rgba(255,215,0,.75); }  /* dourado: excedente sobre a média */
 .pt-op-sides { display:flex; gap:8px; margin:12px 0 4px; }
 .pt-op-side { flex:1; background:none; border:1px solid var(--border); color:var(--muted); border-radius:6px; padding:8px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
 .pt-op-side.buy.active  { background:rgba(63,185,80,.14); border-color:var(--green); color:var(--green); }
@@ -5021,7 +5030,7 @@ function renderPortfolioTable() {
       : nd();
     return `<tr onclick="openDetail('${p.ticker}', event)">
       <td>${i + 1}</td>
-      <td class="col-ticker"><span class="pt-ticker-cell">${ptOpButton(p.ticker)}<span><span class="ticker-link">${p.ticker}</span>${priceUnavailableIcon(p)}</span></span></td>
+      <td class="col-ticker"><span class="pt-ticker-cell">${ptOpButton(p.ticker)}<span class="pt-ticker-name"><span class="ticker-link">${p.ticker}</span>${ptDivYtdCol(p)}${priceUnavailableIcon(p)}</span></span></td>
       <td>${p.qtd}</td>
       <td style="text-align:center;color:#fff">${_ptTotal > 0 && p.valor_atual != null ? (p.valor_atual / _ptTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(p.preco_medio)}</td>
@@ -5481,6 +5490,40 @@ const ptOpButton = ticker =>
 const _ptEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _ptPm  = v => v != null ? 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '—';
 const _ptOpLabel = op => op.ticker + ' ' + (op.side === 'buy' ? 'compra' : 'venda') + ' ' + op.qty + ' (' + _swDateBr(op.date) + ')';
+
+// Mini-coluna de proventos do ano (Carteira → Ações): o mesmo empilhamento da barra
+// do ano corrente no gráfico "Dividendos por ano" do modal (renderDivChart).
+//   pago < média → laranja (pago ÷ média) + azul (falta)
+//   pago ≥ média → verde (média ÷ pago) + dourado (excedente)
+//   sem média    → toda laranja;  nada a mostrar ou falha do yfinance → ''
+function ptDivYtdCol(p) {
+  const paid = p.div_ytd;
+  const avg  = p.avg_dividends_5y > 0 ? p.avg_dividends_5y : 0;
+  if (paid == null || (!avg && !(paid > 0))) return '';
+  const lines = ['Proventos ' + new Date().getFullYear() + ' (por ação)'];
+  let segs;
+  if (!avg) {
+    segs = [['paid', 100]];
+    lines.push('Pago: ' + fmtBRL(paid), 'Sem média de 5 anos para comparar');
+  } else if (paid >= avg) {
+    const projPct = avg / paid * 100;
+    segs = [['proj', projPct], ['excess', 100 - projPct]];
+    lines.push('Pago: ' + fmtBRL(paid) + ' — superou a média',
+               'Excedente: +' + fmtBRL(paid - avg) + ' (+' + ((paid / avg - 1) * 100).toFixed(0) + '%)',
+               'Média 5 anos: ' + fmtBRL(avg));
+  } else {
+    const paidPct = paid / avg * 100;
+    segs = [['paid', paidPct], ['rest', 100 - paidPct]];
+    lines.push('Pago: ' + fmtBRL(paid) + ' (' + Math.floor(paidPct) + '% da média)',
+               'Falta: ' + fmtBRL(avg - paid),
+               'Média 5 anos: ' + fmtBRL(avg));
+  }
+  lines.push('Pela data ex (yfinance), como no modal');
+  const html = segs.filter(s => s[1] > 0)
+    .map(s => '<span class="pt-divseg ' + s[0] + '" style="height:' + s[1].toFixed(1) + '%"></span>')
+    .join('');
+  return '<span class="pt-divcol" data-tip="' + _ptEsc(lines.join('\n')) + '">' + html + '</span>';
+}
 
 function renderPtUndo() {
   const btn  = document.getElementById('ptUndoBtn');
