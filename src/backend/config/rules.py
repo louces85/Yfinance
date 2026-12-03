@@ -106,6 +106,11 @@ PRICE_UPDATE_INTERVAL_HOURS = 0.5
 # Intervalo mínimo entre atualizações de histórico (em dias)
 HISTORY_UPDATE_INTERVAL_DAYS = 7
 
+# --- Proventos do ano (yfinance, data ex) — dividend_service ---
+# Validade do cache em memória lido pela mini-coluna da Carteira → Ações e pelo
+# gráfico "Dividendos por ano" do modal
+DIV_YTD_CACHE_HOURS = 6
+
 # --- Histórico de proventos (Carteira → Histórico) ---
 DIVIDEND_MILESTONE_STEP      = 10000.0  # cada marco de proventos acumulados (R$)
 FORECAST_WINDOW_SHORT_MONTHS = 6        # janela "otimista" p/ prever próximo marco
