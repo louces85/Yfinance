@@ -162,6 +162,12 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 
 **Fonte de dados:** Arquivo XLS de custódia exportado da B3 (`data/B3/Custodia*.xls`).
 
+**Linha do cabeçalho** (`#portfolioHeaderMeta`, abaixo das sub-abas, aparece em todas): "N ações · M FIIs · Patrimônio total: R$ X · Retorno total: R$ Y (Z%)".
+
+- Patrimônio e retorno vêm do `summary` combinado (ações + FIIs) de `GET /api/portfolio`: `total_atual`, `retorno_total` e `retorno_total_pct`.
+- O retorno fica verde ou vermelho (`pc-green` / `pc-red`), e a % tem sinal e 2 casas decimais.
+- A linha é escrita por `_applyPortfolioJson()`, então atualiza na 1ª carga, no refresh automático e depois do ±.
+
 #### Sub-aba Ações
 
 | Coluna | Campo JSON | Descrição |
@@ -230,11 +236,15 @@ Antes de cada ticker (Ações e FIIs) há um botão **±** (`.pt-op-btn`, helper
 
 #### Card "Vendido no mês" (`#ptDarfCard`)
 
-No topo da sub-aba Ações (acima da tabela, fora do bloco sticky): o **mesmo card do Swing** (`#swDarfCard`), com o mesmo dado de `GET /api/darf` — soma das vendas de ações do mês feitas pelo ± e pelo diário de swing (regra em `brain_calculations.md` §7.15).
+Na sub-aba Ações, é o último card da linha de resumo (`#portfolioSummary`, dentro do bloco sticky): fica logo depois de "Dividendos Est. Próx 12M" e ocupa o espaço que sobra à direita (`flex:1 1 240px`). Se não houver espaço, desce para uma linha própria, com a largura toda. Tem o **mesmo HTML e o mesmo dado do card do Swing** (`#swDarfCard`), vindo de `GET /api/darf`: a soma das vendas de ações do mês feitas pelo ± e pelo diário de swing (regra em `brain_calculations.md` §7.15).
 
-- Desenho único: `renderDarfCards()` pinta os dois cards com `_renderDarfCard(el, d)` a partir do estado `_darf`, carregado por `loadDarf()`.
-- Linha de cima: "Vendido no mês (mês/ano)", "R$ X de R$ 20.000,00", barra e badge `Isento` / `Perto do limite` / `Atenção: pode haver IR`. Rodapé: "Carteira R$ A · Swing R$ B — vendas de ações; FIIs não entram no limite." O `title` do valor lista as vendas ("dd/mm TICKER qtd × preço = valor (fonte)").
-- `loadDarf()` roda ao abrir a Carteira (1ª carga e cada volta à aba), ao voltar para a sub-aba Ações e em `_ptReloadAfterChange()` (depois do ± e do desfazer). Sem dados (erro na API) o card some (`.sw-darf:empty`).
+- Desenho único: `renderDarfCards()` pinta os dois cards com `_renderDarfCard(el, d)` a partir do estado `_darf`, carregado por `loadDarf()`. O `#ptDarfCard` é criado por `renderPortfolioSummary()` (só quando a aba ativa é Ações), que já o pinta com o `_darf` em memória. `renderDarfCards()` ignora o card quando ele não existe (FIIs, antes da 1ª carga). Com a Carteira visível, chama `syncStickyOffsets()`, porque o card faz parte do bloco sticky e pode mudar a altura dele.
+- Conteúdo: "Vendido no mês (mês/ano)", "R$ X de R$ 20.000,00", barra e badge `Isento` / `Perto do limite` / `Atenção: pode haver IR`. Rodapé (`.sw-darf-foot`): "Carteira R$ A · Swing R$ B — vendas de ações; FIIs não entram no limite." O `title` do valor lista as vendas ("dd/mm TICKER qtd × preço = valor (fonte)").
+- Layout compacto, só por CSS (`#ptDarfCard …`): três linhas no ritmo dos price-cards e com a mesma altura deles. Linha 1: rótulo e badge. Linha 2: valor (18 px) e barra. Linha 3: rodapé. É flex com quebras de linha, não grid, para o valor e um badge longo não somarem largura numa coluna comum.
+  - A nota "— vendas de ações; …" só aparece se couber na linha do rodapé; se não couber, fica no `title` do rodapé.
+  - No estado `over`, o rótulo pode ser cortado com reticências, como o `.pc-label`.
+  - No Swing o card continua largo: rótulo e valor empilhados, barra, badge e rodapé.
+- `loadDarf()` roda ao abrir a Carteira (1ª carga e cada volta à aba), ao voltar para a sub-aba Ações e em `_ptReloadAfterChange()` (depois do ± e do desfazer). Sem dados (erro na API) o card some (`#ptDarfCard:empty` / `.sw-darf:empty`).
 
 #### Cards de Resumo da Carteira (`#portfolioSummary`)
 
@@ -249,6 +259,7 @@ Renderizado por `renderPortfolioSummary(s)` em `index.html`. Exibido acima da ta
 | Retorno (%) | `s.retorno_total_pct` | aba ativa |
 | **Renda Mensal** | `sum(qtd × div_anual) / 12` — somente da aba ativa | sub: DY s/atual e s/PM em % a.a. |
 | **Dividendos Est. Próx 12M** | `sum(qtd × div_anual)` — ações + FIIs combinados | sub: DY s/atual e s/investido |
+| **Vendido no mês** | `GET /api/darf` (card `#ptDarfCard`, ver acima) | só na aba Ações; ocupa o resto da linha |
 
 **Detalhes do cálculo de dividendos:**
 - Ações: usa `avg_dividends_5y` (média ponderada por recência, últimos 5 anos)

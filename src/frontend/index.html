@@ -815,13 +815,29 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 .swing-subtabs { display:flex; align-items:center; gap:6px; padding:10px 16px 0; }
 .sw-darf { margin:12px 16px 0; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 14px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
 .sw-darf:empty { display:none; }   /* sem dados (erro em /api/darf) → o card some */
-#ptDarfCard { margin:10px 12px; }  /* Carteira → Ações: alinhado à tabela (padding 12px) */
 .sw-darf-main { display:flex; flex-direction:column; gap:2px; min-width:200px; }
 .sw-darf-lbl { font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
 .sw-darf-val { font-size:15px; font-weight:700; }
 .sw-darf-bar { flex:1; min-width:160px; height:8px; background:var(--bg); border:1px solid var(--border); border-radius:6px; overflow:hidden; }
 .sw-darf-fill { height:100%; transition:width .3s; }
 .sw-darf-badge { font-size:11px; font-weight:700; padding:3px 9px; border-radius:20px; white-space:nowrap; }
+.sw-darf-foot { flex-basis:100%; font-size:10px; color:var(--muted); margin-top:2px; }
+/* Carteira → Ações: o card fecha a linha de cards de resumo (renderPortfolioSummary), logo depois de
+   "Dividendos Est. Próx 12M", no espaço que sobra; sem espaço, desce para uma linha própria.
+   Mesmo HTML do Swing, em 3 linhas no ritmo dos price-cards: rótulo + selo / valor + barra / rodapé.
+   Flex com quebras (não grid): cada linha usa a largura toda, sem colunas compartilhadas — assim
+   valor + selo longo ("Atenção: pode haver IR") não empurram o card para fora da linha.
+   A nota do rodapé ("— vendas de ações; …") só aparece se couber na linha (o resto fica no title). */
+#ptDarfCard { margin:0; flex:1 1 240px; background:var(--surface2); border-radius:var(--radius); padding:10px 12px;
+              display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; column-gap:10px; row-gap:0; }
+#ptDarfCard:empty { display:none; }   /* o #id acima venceria o .sw-darf:empty */
+#ptDarfCard::after { content:''; order:2; flex-basis:100%; }   /* quebra de linha depois do selo */
+#ptDarfCard .sw-darf-main  { display:contents; }   /* rótulo e valor viram itens do card */
+#ptDarfCard .sw-darf-lbl   { order:1; flex:1 1 0; min-width:0; line-height:13px; margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#ptDarfCard .sw-darf-badge { order:2; margin-bottom:4px; font-size:10px; line-height:11px; padding:1px 7px; }
+#ptDarfCard .sw-darf-val   { order:3; font-size:18px; line-height:1; white-space:nowrap; }
+#ptDarfCard .sw-darf-bar   { order:3; flex:1 1 40px; min-width:40px; }
+#ptDarfCard .sw-darf-foot  { order:4; display:flex; flex-wrap:wrap; column-gap:4px; line-height:1.1; height:1.1em; overflow:hidden; }
 .sw-badge-ok   { background:rgba(63,185,80,.15);  color:var(--green); }
 .sw-badge-warn { background:rgba(210,153,34,.18); color:var(--yellow); }
 .sw-badge-over { background:rgba(248,81,73,.18);  color:var(--red); }
@@ -1058,8 +1074,6 @@ td:first-child  { color: var(--muted); font-size: 12px; }
   </div>
 
   <div id="acoesSection">
-    <!-- Card "Vendido no mês" (vendas de ações: Carteira ± + Swing) — mesmo dado do #swDarfCard -->
-    <div id="ptDarfCard" class="sw-darf"></div>
     <div class="table-wrap" id="acoesTableWrap">
       <table id="portfolioTable">
         <thead>
@@ -4325,7 +4339,12 @@ async function loadDarf() {
 
 function renderDarfCards() {
   _renderDarfCard(document.getElementById('swDarfCard'), _darf);
-  _renderDarfCard(document.getElementById('ptDarfCard'), _darf);
+  // #ptDarfCard nasce na linha de resumo (renderPortfolioSummary, só na sub-aba Ações): pode não existir
+  var pt = document.getElementById('ptDarfCard');
+  if (!pt) return;
+  _renderDarfCard(pt, _darf);
+  // fica no bloco sticky da Carteira: se mudar de altura, o thead precisa descer junto
+  if (document.getElementById('portfolioView').style.display !== 'none') requestAnimationFrame(syncStickyOffsets);
 }
 
 // "09/10 BMEB4 2 × 74,92 = R$ 149,84 (Swing)" — uma linha do title do valor
@@ -4351,9 +4370,10 @@ function _renderDarfCard(el, d) {
     '</div>' +
     '<div class="sw-darf-bar"><div class="sw-darf-fill" style="width:' + pct + '%;background:' + fill + '"></div></div>' +
     '<span class="sw-darf-badge sw-badge-' + d.status + '">' + badgeTxt + '</span>' +
-    '<div style="flex-basis:100%;font-size:10px;color:var(--muted);margin-top:2px">' +
-      'Carteira ' + _swMoney(src.carteira || 0) + ' · Swing ' + _swMoney(src.swing || 0) +
-      ' — vendas de ações; FIIs não entram no limite.' +
+    // 2 spans: no card compacto da Carteira a nota desce para uma 2ª linha escondida quando não cabe
+    '<div class="sw-darf-foot" title="Vendas de ações no mês: botão ± da Carteira + diário do Swing. FIIs não entram no limite.">' +
+      '<span>Carteira ' + _swMoney(src.carteira || 0) + ' · Swing ' + _swMoney(src.swing || 0) + '</span>' +
+      '<span> — vendas de ações; FIIs não entram no limite.</span>' +
     '</div>';
 }
 
@@ -4960,6 +4980,8 @@ function renderPortfolioSummary(s) {
     { label: 'Dividendos Est. Próx 12M', value: fmtBRL(divEst12m), cls: 'pc-green',
       sub: `DY s/atual ${dyAtual.toFixed(1)}% · s/investido ${dyInvestido.toFixed(1)}%` },
   ];
+  // Ações: o card "Vendido no mês" (#ptDarfCard) fecha a linha, no espaço à direita dos dividendos.
+  // Nasce vazio e é pintado com o _darf em memória; loadDarf() repinta quando a API responde.
   document.getElementById('portfolioSummary').innerHTML =
     `<div style="display:flex;gap:10px;padding:12px 12px 8px;flex-wrap:wrap">
       ${cards.map(c => `<div class="price-card" style="min-width:130px">
@@ -4967,7 +4989,9 @@ function renderPortfolioSummary(s) {
         <div class="pc-value ${c.cls}">${c.value}</div>
         ${c.sub ? `<div style="font-size:10px;color:var(--muted);margin-top:2px">${c.sub}</div>` : ''}
       </div>`).join('')}
+      ${isAcoes ? '<div id="ptDarfCard" class="sw-darf"></div>' : ''}
     </div>`;
+  if (isAcoes) _renderDarfCard(document.getElementById('ptDarfCard'), _darf);
   requestAnimationFrame(syncStickyOffsets);
 }
 
@@ -5469,8 +5493,18 @@ function _applyPortfolioJson(json) {
   const nFiis      = (_fiisSummary.count  || 0);
   const totalAtual = (_portfolioTotal.total_atual || 0);
   const fmtTotal   = totalAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  document.getElementById('portfolioHeaderMeta').textContent =
-    `${nAcoes} ${nAcoes !== 1 ? 'ações' : 'ação'} · ${nFiis} ${nFiis !== 1 ? 'FIIs' : 'FII'} · Patrimônio total: R$ ${fmtTotal}`;
+  // Retorno total da carteira (ações + FIIs) = summary combinado do backend; verde/vermelho como nos cards
+  const ret    = _portfolioTotal.retorno_total;
+  const retPct = _portfolioTotal.retorno_total_pct;
+  let retHtml  = '';
+  if (ret != null) {
+    const pctTxt = retPct != null
+      ? ' (' + (retPct >= 0 ? '+' : '') + retPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%)'
+      : '';
+    retHtml = ` · Retorno total: <span class="${ret >= 0 ? 'pc-green' : 'pc-red'}">${fmtBRL(ret)}${pctTxt}</span>`;
+  }
+  document.getElementById('portfolioHeaderMeta').innerHTML =
+    `${nAcoes} ${nAcoes !== 1 ? 'ações' : 'ação'} · ${nFiis} ${nFiis !== 1 ? 'FIIs' : 'FII'} · Patrimônio total: R$ ${fmtTotal}${retHtml}`;
   renderPtUndo();
 }
 
