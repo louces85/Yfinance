@@ -2,8 +2,17 @@ files/prices_stocks
 files/stocks_file_incomes_positive
 files/history_6mo_results_net_income
 files/all_indicators.json
-index.html
+/index.html
+YFINANCE_REFACTOR/doc_initial/
 *.txt
+*.pdf
 #IDE Files
 __pycache__
 .vscode/
+
+# Saída gerada pelo Graphify (grafo do código) — não versionar
+graphify-out/
+*.pyc
+
+# Backups da planilha de custódia (gravados pelo botão ± da Carteira)
+src/backend/data/B3/backups/
