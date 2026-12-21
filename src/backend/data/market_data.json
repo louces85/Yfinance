@@ -1,1 +1,45 @@
-{"last_updated": "2026-12-10T13:39:53.030220", "data": {"IBOV": {"price": 165176.31, "change_pct": -1.62}, "USD": {"price": 5.75, "change_pct": 1.22}, "SP500": {"price": 7120.66, "change_pct": -1.88}, "OURO": {"price": 3762.0, "change_pct": -1.49}}}
+{
+  "last_updated": "2026-12-20T19:03:09.490327",
+  "data": {
+    "IBOV": {
+      "price": 165061.0,
+      "change_pct": -0.12
+    },
+    "USD": {
+      "price": 5.66,
+      "change_pct": -0.05
+    },
+    "SP500": {
+      "price": 7301.33,
+      "change_pct": 1.43
+    },
+    "OURO": {
+      "price": 3677.9,
+      "change_pct": -0.35
+    }
+  },
+  "macro": {
+    "last_updated": "2026-12-20T19:03:04.010031",
+    "source_status": "live",
+    "selic_annual": 0.1375,
+    "ipca_12m": 0.048164,
+    "ipca_5y_cagr": 0.049459,
+    "rf_ntnb_real": 0.072081,
+    "rf_ntnb_source": "damped_fisher_fallback",
+    "rf_ntnb_last_valid_at": null,
+    "erp_br_real": 0.0425,
+    "ipca_factors_to_today": {
+      "2016": 1.6195,
+      "2017": 1.5731,
+      "2018": 1.5163,
+      "2019": 1.4538,
+      "2020": 1.3909,
+      "2021": 1.2638,
+      "2022": 1.1947,
+      "2023": 1.1419,
+      "2024": 1.0893,
+      "2025": 1.0447,
+      "2026": 1.0
+    }
+  }
+}

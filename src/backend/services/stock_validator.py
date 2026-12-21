@@ -27,7 +27,7 @@ import yfinance
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from repositories import stock_repository as repo
-from config.rules import VALIDATION_INTERVAL_DAYS
+from config.rules import VALIDATION_INTERVAL_DAYS, CONSECUTIVE_FAILURES_INVALID
 
 
 def _needs_check(ticker: str) -> bool:
@@ -98,8 +98,14 @@ def validate_ticker(ticker: str, force: bool = False) -> dict:
     else:
         consecutive_failures = prev_failures + 1
 
-    # 1 falha = inválido. Se voltar a passar, marca válido novamente.
-    final_is_valid = is_valid
+    # Exige CONSECUTIVE_FAILURES_INVALID falhas seguidas antes de invalidar
+    # (exceto delisting explícito). Se voltar a passar, marca válido novamente.
+    if is_valid:
+        final_is_valid = True
+    elif reason == "delisted":
+        final_is_valid = False
+    else:
+        final_is_valid = consecutive_failures < CONSECUTIVE_FAILURES_INVALID
 
     check_count = (existing.get("check_count", 0) if existing else 0) + 1
 

@@ -734,23 +734,29 @@ def update_ticker(ticker: str) -> Optional[dict]:
 
 def update_all(tickers: Optional[list] = None) -> dict:
     """
-    Calcula valuation de todos os tickers (ou lista fornecida).
+    Calcula valuation de todos os tickers (ou lista fornecida) e persiste em lote.
     Requer que stock_prices.json e stock_history.json já estejam populados.
     Retorna dict {ticker: entry_or_None}.
     """
+    is_full_run = tickers is None
     if tickers is None:
         tickers = repo.get_valid_tickers()
         if not tickers:
             tickers = repo.get_tickers_list()
 
     results = {}
+    batch_to_save = {}
     monitoring = []
     total = len(tickers)
 
     for i, ticker in enumerate(tickers, 1):
-        entry = update_ticker(ticker)
+        if not repo.is_ticker_valid(ticker):
+            results[ticker] = None
+            continue
+        entry = calculate(ticker)
         results[ticker] = entry
         if entry:
+            batch_to_save[ticker.upper()] = entry
             monitoring.append({
                 "ticker":              ticker,
                 "rank":                entry["rank"],
@@ -760,6 +766,8 @@ def update_all(tickers: Optional[list] = None) -> dict:
                 "piotroski_label":     entry["piotroski"]["label"],
                 "buffett_moat_score":  entry["buffett_moat"]["score"],
                 "buffett_moat_label":  entry["buffett_moat"]["label"],
+                "fcf_lucro_ratio":     ((entry.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio"),
+                "owner_earnings_positivo": ((repo.get_history(ticker) or {}).get("buffett_cashflow") or {}).get("owner_earnings_positivo"),
                 "zone":                entry["zone"],
                 "price_now":           entry["price_now"],
                 "price_target_6pct":   entry["price_target_6pct"],
@@ -778,9 +786,19 @@ def update_all(tickers: Optional[list] = None) -> dict:
                 f"dy={entry['dy_real'] or '-':>6}%"
             )
 
-    # Ordena por weighted_score decrescente (substitui rank simples)
-    monitoring.sort(key=lambda x: x["weighted_score"], reverse=True)
-    repo.save_monitoring_stocks(monitoring)
+    if batch_to_save:
+        repo.save_valuations_batch(batch_to_save, replace_all=is_full_run, allow_shrink=False)
+
+    if is_full_run:
+        monitoring.sort(key=lambda x: x["weighted_score"], reverse=True)
+        repo.save_monitoring_stocks(monitoring)
+    elif monitoring:
+        existing_mon = {m["ticker"]: m for m in repo.get_monitoring_stocks() if m.get("ticker")}
+        for m in monitoring:
+            existing_mon[m["ticker"]] = m
+        merged_mon = list(existing_mon.values())
+        merged_mon.sort(key=lambda x: x.get("weighted_score") or 0.0, reverse=True)
+        repo.save_monitoring_stocks(merged_mon)
 
     success = len(monitoring)
     print(f"\nConcluído: {success}/{total} tickers qualificados → monitoring_stocks.json atualizado.")

@@ -21,7 +21,7 @@ import sys
 import os
 import time
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import httpx
 import yfinance
@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from repositories import stock_repository as repo
 from config.rules import FINANCIALS_UPDATE_INTERVAL_DAYS, FINANCIALS_YEARS
+from services import fx_sanitizer
 
 _SI_HEADERS = {
     "accept": "*/*",
@@ -354,36 +355,64 @@ def _fetch_cashflow_yf_fallback(ticker: str) -> dict:
         return {}
 
 
-def _fetch_fluxo_caixa(ticker: str, year_min: int, year_max: int) -> dict:
+def _fetch_fluxo_caixa(ticker: str, year_min: int, year_max: int, dre_si: Optional[dict] = None) -> Tuple[dict, Dict[str, float]]:
     """
-    Fluxo de Caixa combinado:
-      - Fonte primária: StatusInvest getfluxocaixa (10+ anos)
-        → fco, da, fcf_livre, investing, financing, etc.
-      - Complemento: yfinance para 'capex' (linha dedicada, 4-5 anos)
-        + 'fcf' calculado como FCO - |capex|
-
-    Fallback para yfinance completo se StatusInvest falhar.
+    Fluxo de Caixa combinado (convertendo valores do yfinance p/ BRL quando necessário):
+      - Fonte primária: StatusInvest getfluxocaixa (10+ anos em BRL)
+      - Complemento: yfinance para 'capex' (convertido p/ BRL via fx_sanitizer)
+        + 'fcf' calculado como FCO_BRL - |capex_BRL|
     """
     si_data = _fetch_fluxo_caixa_si(ticker, year_min, year_max)
 
     if _has_data(si_data):
-        # Adiciona CAPEX do yfinance (mais preciso que 'investing' total)
         capex_yf = _fetch_capex_yf(ticker)
+        fx_map: Dict[str, float] = {}
         if capex_yf:
+            try:
+                yft = yfinance.Ticker("%s.SA" % ticker.upper())
+                inc = yft.income_stmt
+                cf = yft.cashflow
+                yf_inc_map = {}
+                if inc is not None and not inc.empty and "Total Revenue" in inc.index:
+                    yf_inc_map["revenue"] = {
+                        str(col.year): float(inc.loc["Total Revenue"].iloc[i])
+                        for i, col in enumerate(inc.columns)
+                        if not math.isnan(float(inc.loc["Total Revenue"].iloc[i]))
+                    }
+                yf_cf_map = {"capex": capex_yf}
+                if cf is not None and not cf.empty and "Operating Cash Flow" in cf.index:
+                    yf_cf_map["fco"] = {
+                        str(col.year): float(cf.loc["Operating Cash Flow"].iloc[i])
+                        for i, col in enumerate(cf.columns)
+                        if not math.isnan(float(cf.loc["Operating Cash Flow"].iloc[i]))
+                    }
+                fx_map = fx_sanitizer.infer_fx_rates_by_year(
+                    ticker=ticker,
+                    si_dre=dre_si,
+                    si_cf=si_data,
+                    yf_inc_map=yf_inc_map,
+                    yf_cf_map=yf_cf_map,
+                )
+            except Exception:
+                fx_map = {}
+
+            if fx_map:
+                capex_yf = fx_sanitizer.convert_series_to_brl(capex_yf, fx_map)
+
             si_data["capex"] = capex_yf
-            # FCF = FCO - |capex| para anos com ambos disponíveis
             fco = si_data.get("fco", {})
             fcf_calc = {
-                ano: round(fco[ano] + capex_v)
+                ano: round(float(fco[ano]) - abs(float(capex_v)), 2)
                 for ano, capex_v in capex_yf.items()
                 if fco.get(ano) is not None and capex_v is not None
             }
             if fcf_calc:
                 si_data["fcf"] = fcf_calc
-        return si_data
+        return si_data, fx_map
 
     # Fallback completo para yfinance
-    return _fetch_cashflow_yf_fallback(ticker)
+    yf_only = _fetch_cashflow_yf_fallback(ticker)
+    return yf_only, {}
 
 
 # ---------------------------------------------------------------------------
@@ -467,17 +496,31 @@ def fetch_financials(ticker: str) -> Optional[dict]:
     time.sleep(_SI_DELAY)
     balanco = _fetch_balanco(ticker, year_min, year_max)
     time.sleep(_SI_DELAY)
-    cashflow = _fetch_fluxo_caixa(ticker, year_min, year_max)
+    cashflow, fx_map = _fetch_fluxo_caixa(ticker, year_min, year_max, dre_si=dre)
     time.sleep(_SI_DELAY)
 
     if not _has_data(dre) and not _has_data(balanco) and not _has_data(cashflow):
         return None
 
-    return {
-        "dre":         dre,
-        "balanco":     balanco,
-        "fluxo_caixa": cashflow,
+    if _has_data(dre):
+        sec_info = repo.get_sector(ticker)
+        is_rap = sec_info.get("segmento") == "Energia Elétrica"
+        eb_clean, da_clean = fx_sanitizer.sanitize_ebitda_and_da(
+            dre, cashflow, balanco, is_transmission_rap=is_rap
+        )
+        if eb_clean:
+            dre["ebitda_saneado"] = eb_clean
+            dre["depreciacao_saneada"] = da_clean
+
+    out_entry = {
+        "dre":           dre,
+        "balanco":       balanco,
+        "fluxo_caixa":   cashflow,
+        "_fx_converted": bool(fx_map),
     }
+    if fx_map:
+        out_entry["fx_rates_used"] = {k: v for k, v in fx_map.items() if k != "_default"}
+    return out_entry
 
 
 def update_ticker(ticker: str, force: bool = False) -> Optional[dict]:
@@ -513,6 +556,7 @@ def update_all(tickers: Optional[List[str]] = None, force: bool = False) -> dict
             tickers = repo.get_tickers_list()
 
     results: dict = {}
+    batch_to_save: dict = {}
     total = len(tickers)
 
     for i, ticker in enumerate(tickers, 1):
@@ -522,10 +566,16 @@ def update_all(tickers: Optional[List[str]] = None, force: bool = False) -> dict
             print(f"[{i:4d}/{total}] {ticker:<12} SKIP (recente)")
             continue
 
-        entry = update_ticker(ticker, force=force)
+        if not repo.is_ticker_valid(ticker):
+            results[ticker] = None
+            print(f"[{i:4d}/{total}] {ticker:<12} SKIP (inválido)")
+            continue
+
+        entry = fetch_financials(ticker)
         results[ticker] = entry
 
         if entry:
+            batch_to_save[ticker.upper()] = entry
             dre_data  = entry.get("dre", {})
             # Conta anos disponíveis a partir do primeiro campo de dados da DRE
             dre_key   = next((k for k in dre_data if not k.startswith("_")), None)
@@ -534,6 +584,9 @@ def update_all(tickers: Optional[List[str]] = None, force: bool = False) -> dict
             print(f"[{i:4d}/{total}] {ticker:<12} DRE={dre_years}anos  CF={cf_years}anos  OK")
         else:
             print(f"[{i:4d}/{total}] {ticker:<12} FALHA")
+
+    if batch_to_save:
+        repo.save_financials_batch(batch_to_save, allow_shrink=False)
 
     success = sum(1 for v in results.values() if v is not None)
     print(f"\nConcluído: {success}/{total} demonstrativos atualizados.")

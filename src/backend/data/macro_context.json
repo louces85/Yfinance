@@ -1,0 +1,24 @@
+{
+  "last_updated": "2026-12-20T19:03:04.010031",
+  "source_status": "live",
+  "selic_annual": 0.1375,
+  "ipca_12m": 0.048164,
+  "ipca_5y_cagr": 0.049459,
+  "rf_ntnb_real": 0.072081,
+  "rf_ntnb_source": "damped_fisher_fallback",
+  "rf_ntnb_last_valid_at": null,
+  "erp_br_real": 0.0425,
+  "ipca_factors_to_today": {
+    "2016": 1.6195,
+    "2017": 1.5731,
+    "2018": 1.5163,
+    "2019": 1.4538,
+    "2020": 1.3909,
+    "2021": 1.2638,
+    "2022": 1.1947,
+    "2023": 1.1419,
+    "2024": 1.0893,
+    "2025": 1.0447,
+    "2026": 1.0
+  }
+}

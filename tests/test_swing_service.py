@@ -429,18 +429,20 @@ def test_levels_breakout_target_excludes_breakout_candle():
 # ─── Nota e orquestração ───────────────────────────────────────────
 
 def test_grade_a_for_strong_pullback():
-    setup = {"strength": 3, "vol_confirm": True}
+    setup = {"setup_type": "PULLBACK", "strength": 3, "vol_confirm": True}
     levels = {"rr": 2.5}
-    score, grade = grade_setup(setup, levels, "ALTA")
+    ctx = {"trend": "ALTA", "below_avgs": 0, "vol_rising": False}
+    score, grade = grade_setup(setup, levels, ctx)
     # 30 (ALTA) + 24 (3 gatilhos) + 15 (vol) + 20 (rr forte) = 89
     assert score == 89
     assert grade == "A"
 
 
 def test_grade_c_for_weak_setup():
-    setup = {"strength": 1, "vol_confirm": False}
+    setup = {"setup_type": "REVERSAL", "strength": 1, "vol_confirm": False}
     levels = {"rr": 1.5}
-    score, grade = grade_setup(setup, levels, "LATERAL")
+    ctx = {"trend": "LATERAL", "below_avgs": 0, "vol_rising": False}
+    score, grade = grade_setup(setup, levels, ctx)
     # 12 + 8 + 0 + 10 = 30
     assert score == 30
     assert grade == "C"
@@ -485,10 +487,15 @@ def test_vol_sufficient_floor():
 
 
 def test_pick_best_setup_drops_low_volatility_setup():
-    # Rompimento válido em forma, mas ATR ínfimo → setup intradável, descartado por completo
+    # Rompimento válido em forma, mas ATR ínfimo → reprovado como quase-setup com reject_reason explícito
     closes = [100.0] * 21 + [112.0]
     highs  = [110.0] * 21 + [112.0]
     ctx = _ctx(trend="LATERAL", closes=closes, highs=highs, ma50=100.0, vol_confirm=True)
     ctx["lows"] = [98.0] * 22
     ctx["atr"] = 0.01                                # 0.01/112 ≈ 0.009% << 0.5%
-    assert _pick_best_setup(ctx) is None
+    cand = _pick_best_setup(ctx)
+    assert cand is not None
+    assert cand["is_setup"] is False
+    assert cand["grade"] is None
+    assert cand["reject_reason"] is not None
+    assert "volatilidade" in cand["reject_reason"]

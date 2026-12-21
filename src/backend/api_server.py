@@ -16,6 +16,7 @@ Uso:
     Acesse: http://localhost:5000
 """
 
+import copy
 import json
 import math
 import os
@@ -25,7 +26,7 @@ import time
 from datetime import datetime
 
 import yfinance
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -72,25 +73,21 @@ def sectors():
 
 @app.route("/api/decision")
 def decision():
-    path = os.path.join(DATA_DIR, "decision_stocks.json")
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    data = copy.deepcopy(repo.get_decision_stocks_payload())
 
     # Inclui tickers do monitoring_stocks que falharam no fetch de preço
     # (sem preço ao vivo, decision_service os pula — cards ficam em branco nos favoritos)
-    mon_path = os.path.join(DATA_DIR, "monitoring_stocks.json")
     try:
-        with open(mon_path, encoding="utf-8") as f:
-            mon = json.load(f)
+        mon_stocks = repo.get_monitoring_stocks()
         in_decision = {s["ticker"] for s in data.get("stocks", [])}
-        for m in mon.get("stocks", []):
+        for m in mon_stocks:
             if m["ticker"] not in in_decision:
-                data["stocks"].append({
+                fallback_entry = {
                     "ticker":               m["ticker"],
                     "price_now":            m.get("price_now"),
                     "zone":                 m.get("zone"),
+                    "rank":                 m.get("rank"),
                     "weighted_score":       m.get("weighted_score"),
-                    "unified_rank":         m.get("rank"),
                     "dy_real":              m.get("dy_real"),
                     "avg_dividends_5y":     m.get("avg_dividends_5y"),
                     "payout":               m.get("payout"),
@@ -98,6 +95,7 @@ def decision():
                     "piotroski_label":      m.get("piotroski_label"),
                     "buffett_moat_score":   m.get("buffett_moat_score"),
                     "buffett_moat_label":   m.get("buffett_moat_label"),
+                    "fcf_lucro_ratio":      m.get("fcf_lucro_ratio"),
                     "sector":               m.get("sector"),
                     "segmento":             m.get("sector"),
                     "price_target_6pct":    m.get("price_target_6pct"),
@@ -110,7 +108,10 @@ def decision():
                     "is_bronze":            False,
                     "is_buffett_seal":      False,
                     "is_below_vpa_target":  False,
-                })
+                    "owner_earnings_positivo": m.get("owner_earnings_positivo"),
+                }
+                fallback_entry["unified_rank"] = decision_service._calc_unified_rank(fallback_entry)
+                data["stocks"].append(fallback_entry)
     except Exception:
         pass  # monitoring indisponível: retorna só decision normalmente
 
@@ -252,59 +253,38 @@ def portfolio_history():
 
 
 # ---------------------------------------------------------------------------
-# API — favoritos
+# API — favoritos, radar e backup do cofre
 # ---------------------------------------------------------------------------
 
-_FAV_PATH   = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "favoritos.json")
-_RADAR_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "radar.json")
-
-
 def _load_favoritos():
-    try:
-        with open(_FAV_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {"tickers": []}
+    return repo.get_favoritos()
 
 
 def _save_favoritos(data):
-    import tempfile
-    dir_name = os.path.dirname(_FAV_PATH)
-    fd, tmp = tempfile.mkstemp(dir=dir_name, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, _FAV_PATH)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    repo.save_favoritos(data)
 
 
 def _load_radar():
-    try:
-        with open(_RADAR_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {"items": [], "dismissed": []}
+    return repo.get_radar()
 
 
 def _save_radar(data):
-    import tempfile
-    dir_name = os.path.dirname(_RADAR_PATH)
-    fd, tmp = tempfile.mkstemp(dir=dir_name, suffix=".tmp")
+    repo.save_radar(data)
+
+
+@app.route("/api/backup/export")
+def export_vault_backup():
+    """Exporta e baixa o Cofre Histórico Frio portável (`b3_vault_YYYY-MM-DD.sqlite`)."""
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, _RADAR_PATH)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+        sqlite_path = repo.export_cold_vault_sqlite()
+        return send_file(
+            sqlite_path,
+            mimetype="application/vnd.sqlite3",
+            as_attachment=True,
+            download_name=os.path.basename(sqlite_path),
+        )
+    except Exception as e:
+        return jsonify({"error": "Falha ao exportar cofre SQLite: %s" % e}), 500
 
 
 @app.route("/api/favoritos")

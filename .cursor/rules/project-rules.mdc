@@ -1,0 +1,12 @@
+---
+description: Regras universais do projeto YFinance B3 Screening & Carteira (agnósticas de IA)
+alwaysApply: true
+---
+
+Siga integralmente as diretrizes canônicas definidas em `AGENTS.md` na raiz do repositório:
+
+1. **Leitura progressiva (`src/brain/`):** leia apenas o módulo relevante (`brain_overview.md`, `brain_architecture.md`, `brain_calculations.md` ou `brain_frontend.md`). Não leia `brain_yfinance.md` nem inspecione `src/doc_initial/` ou `src/knowledge_base/` sem pedido explícito.
+2. **Persistência e Segurança:** use exclusivamente `stock_repository.py` (atomic write) para JSONs e `custody_repository.py` para `data/B3/Custodia*.xls`.
+3. **Constantes:** mantenha todos os thresholds e pesos em `src/backend/config/rules.py` (zero magic numbers).
+4. **Compatibilidade:** Python 3.8+ no backend (sem `:=` ou `match/case`) e HTML/CSS/JS vanilla em `src/frontend/index.html`.
+5. **Validação:** execute `python3 -m pytest src/backend/tests -v && python3 -m pytest tests -v` ao alterar lógica de backend e mantenha `src/brain/` sincronizado.

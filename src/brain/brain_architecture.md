@@ -836,10 +836,31 @@ Browser   api_server   portfolio_service   repo    ThreadPool   yfinance   Googl
    │           │               │             │         ├────────────────────────►│
    │           │               │             │         │◄── price_now ──────────┤
    │           │               │◄── prices[] ┤         │            │            │
-   │           │               │  [8 workers — proventos do ano das ações (dividend_service, cache 6 h)]
-   │           │               │  [8 workers paralelos — FII dividendos]         │
+   │           │               │  [8 workers — proventos YTD ações + 12m FIIs (dividend_service, cache 6h)]
    │           │               ├────────────────────────────────────►│            │
    │           │               │  calc: retorno, DY s/PM, BRank, recomendações   │
    │           │◄── portfolio{} ┤             │         │            │            │
    │◄── JSON ──┤               │             │         │            │            │
 ```
+
+---
+
+## 6. Blindagem de Repositório, Cofre Histórico & Saneamento de Dados (Etapas 1 & 2)
+
+### 6.1 Concorrência, Smart Merge e Cofre Histórico (`stock_repository.py`)
+- **Locks Reentrantes por Arquivo (`_FILE_LOCKS`):** Todo ciclo de leitura-modificação-escrita nos JSONs roda sob `threading.RLock` por caminho absoluto resolvido, impedindo perda de atualizações ou leitura de arquivo truncado entre rotas Flask e *schedulers*.
+- **Escritas em Lote (`save_history_batch`, `save_financials_batch`, `save_valuations_batch`):** Eliminam centenas de regravações repetidas por rodada e disparam automaticamente um snapshot `.json.gz` antes da alteração.
+- **Smart Merge & Split Guard:**
+  - `merge_financials_entry()`: preserva anos e trimestres históricos antigos, impedindo que uma falha parcial do StatusInvest (`dre: {}` ou `balanco: {}`) apague os 10 anos já persistidos.
+  - `merge_history_entry()` + `_detect_uniform_split()`: preserva anos antigos de dividendos/lucros e detecta desdobramentos/grupamentos uniformes ($\ge 3$ anos comuns com $\text{CV} < 3\%$), gerando snapshot pré-split e substituindo a série ajustada sem misturar bases pré e pós-split.
+- **Sanity Gate (`VAULT_SANITY_MAX_DROP_PCT = 0.05`):** Aborta automaticamente gravações em lote cuja cobertura caia mais de `5%`.
+- **Snapshots GFS `.json.gz` + `SHA-256` e Auto-Restore:** Retidos em `data/backups/vault/` (`7` recentes + `4` semanais + `1` trimestral imutável por `YYYY-QN`). Caso um JSON principal corrompa, `_load_ticker_file()` move o defeituoso para `.corrupt.<ts>` e restaura automaticamente o último snapshot íntegro.
+- **Cofre Frio Portável (`b3_vault_YYYY-MM-DD.sqlite`):** Gerado sob demanda via CLI (`python3 src/backend/repositories/stock_repository.py --export-vault` / `--restore-vault`) ou HTTP (`GET /api/backup/export`), empacotando blobs `gzip` verificados por `SHA-256` e tabelas SQL normalizadas (`financial_facts`, `dividend_facts`).
+
+### 6.2 Saneamento Cambial, Contábil e Contexto Macro (`fx_sanitizer.py` & `market_service.py`)
+- **`services/fx_sanitizer.py`:**
+  - Converte de forma determinística demonstrativos em moeda estrangeira do `yfinance` (`PRIO3`, `VALE3`, `EMBJ3` em `USD`) para `BRL` exercício a exercício, exigindo confirmação simultânea em linhas consolidadas pré-minoritários (`Receita` / `FCO` / `Investing`) para jamais confundir participação de não-controladores (`GOAU4`) ou ano-safra agrícola (`RAIZ4`) com câmbio.
+  - Saneia `EBITDA` e `D&A` corrompidos do StatusInvest (`dre["ebitda_saneado"]`, `dre["depreciacao_saneada"]`).
+  - Resgata proventos de elétricas com falhas na série `.dividends` do `yfinance` via fallback `/acao/companytickerprovents` em `history_fetcher.py`, blinda `dividend_growing` contra reservas extraordinárias (`1,40× mediana`) e calcula `payout` efetivo via `LPA` quando `/acao/payoutresult` falha.
+- **`services/market_service.py` (`macro_context.json`):**
+  - Atualiza a cada `24h` Selic Meta (BCB SGS `432`), IPCA acumulado 12m/5a + fatores por ano (BCB SGS `433`) e taxa real da `NTN-B` longa (`Tesouro IPCA+` 8–18 anos) validada em `[4,0%, 8,5%]`, com cache persistente de `30 dias` contra bloqueios HTTP 403 e fallback amortecido via Equação de Fisher.

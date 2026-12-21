@@ -14,5 +14,14 @@ __pycache__
 graphify-out/
 *.pyc
 
-# Backups da planilha de custódia (gravados pelo botão ± da Carteira)
+# Backups da planilha de custódia, snapshots do cofre histórico e arquivos corrompidos
 src/backend/data/B3/backups/
+src/backend/data/backups/
+*.corrupt.*
+
+# Ambiente virtual Python local
+.venv/
+
+# Configurações locais de máquina de assistentes de IA (não versionar caminhos locais)
+.claude/settings.local.json
+

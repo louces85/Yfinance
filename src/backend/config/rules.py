@@ -201,3 +201,38 @@ SECTOR_NAME_FIXES = {
     "Financeiro e Outros":                      "Financeiro",
     "Comunicações":                             "Telecomunicações",
 }
+
+# --- Cofre JSON, Smart Merge & Split Guard (Etapa 1) ---
+VAULT_SANITY_MAX_DROP_PCT = 0.05   # aborta batch se cobertura cair > 5%
+VAULT_GFS_RECENT_KEEP     = 7      # últimos N snapshots recentes por arquivo
+VAULT_GFS_WEEKLY_KEEP     = 4      # últimas N semanas retidas por arquivo
+SPLIT_GUARD_MIN_YEARS     = 3      # mínimo de anos comuns p/ detectar split uniforme
+SPLIT_GUARD_MAX_CV        = 0.03   # coef. variação máx. das razões num split/grupamento
+
+# --- Macro, Câmbio, Saneamento Contábil & Bazin (Etapa 2) ---
+MACRO_CACHE_TTL_HOURS     = 24
+MACRO_NTNB_CACHE_MAX_DAYS = 30
+MACRO_RF_REAL_MIN         = 0.040
+MACRO_RF_REAL_MAX         = 0.085
+MACRO_RF_REAL_DEFAULT     = 0.065
+MACRO_RF_FALLBACK_FLOOR   = 0.045
+MACRO_RF_FALLBACK_CEIL    = 0.080
+MACRO_IPCA_EXP_DEFAULT    = 0.0425
+MACRO_SELIC_DEFAULT       = 0.1375
+ERP_BR_REAL               = 0.0425
+
+FX_DETECT_RATIO_MIN       = 3.0    # piso razão BRL/USD (ou EUR/CAD) p/ detectar moeda estrangeira
+FX_DETECT_RATIO_MAX       = 8.5    # teto razão BRL/moeda estrangeira
+FX_DEFAULT_USD_BRL        = 5.45   # fallback conservador se série cambial ausente
+EBITDA_MAX_REV_RATIO      = 0.92   # teto contábil EBITDA / Receita Líquida (geral)
+EBITDA_MAX_REV_RATIO_RAP  = 0.98   # teto contábil p/ transmissoras de energia (RAP IFRS 15)
+EBITDA_MIN_EBIT_RATIO     = 0.98   # tolerância numérica p/ invariante EBITDA >= EBIT
+DA_MAX_IMOB_RATIO         = 0.35   # teto razoável D&A anual / (Imobilizado + Intangível)
+DA_FALLBACK_REV_CAP       = 0.12   # cap de D&A reconstruída como % da Receita
+DA_FALLBACK_IMOB_CAP      = 0.15   # cap de D&A reconstruída como % de Imob+Intangível
+
+BAZIN_SPIKE_TRUNC_MULT    = 1.40   # truncamento de pico extraordinário sobre a mediana 5a
+PAYOUT_SI_VALID_MIN       = 5.0    # faixa aceitável p/ payout vindo do StatusInvest (%)
+PAYOUT_SI_VALID_MAX       = 150.0
+PAYOUT_SI_MAX_DIFF        = 35.0   # divergência máx. (p.p.) aceita vs payout calculado por LPA
+

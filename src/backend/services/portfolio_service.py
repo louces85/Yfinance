@@ -19,7 +19,6 @@ from services.price_service import PriceService
 from services import valuation_calculator
 from services import dividend_service
 from services.decision_service import _calc_unified_rank, _calc_zone, _safe_float
-import json as _json
 
 
 def _refresh_price_derived(val: dict, price_now: Optional[float]) -> dict:
@@ -166,16 +165,12 @@ def load() -> dict:
     all_prices     = repo.get_all_prices()        # evita N leituras de stock_prices.json
 
     # Lookup de unified_rank pré-calculado (paridade exata com a tabela de screening)
-    _decision_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "data", "decision_stocks.json"
-    )
     try:
-        with open(_decision_path, encoding="utf-8") as _f:
-            decision_rank_map: dict = {
-                s["ticker"]: s.get("unified_rank")
-                for s in _json.load(_f).get("stocks", [])
-            }
+        decision_rank_map = {
+            s["ticker"]: s.get("unified_rank")
+            for s in repo.get_decision_stocks()
+            if s.get("ticker")
+        }
     except Exception:
         decision_rank_map = {}
 
@@ -293,14 +288,24 @@ def load() -> dict:
                 dy_on_cost_f = None
             # price_now acima foi sobrescrito sem refazer a zona — recalcula aqui
             live_f = _refresh_price_derived(forced_val or {}, preco_atual)
+            forced_oe = None
+            if forced_val:
+                hist_entry = repo.get_history(ticker) or {}
+                bcf = hist_entry.get("buffett_cashflow") or {}
+                if "owner_earnings_positivo" in bcf:
+                    forced_oe = bcf.get("owner_earnings_positivo")
+                else:
+                    moat_flags = (forced_val.get("buffett_moat") or {}).get("flags") or {}
+                    if bool(moat_flags.get("cashflow_available")):
+                        forced_oe = moat_flags.get("moat_owner_earnings_ok")
             _rank_input = {
                 "weighted_score":    (forced_val.get("weighted_score") or {}).get("score")                                           if forced_val else None,
                 "buffett_moat_score":(forced_val.get("buffett_moat") or {}).get("score")                                             if forced_val else None,
                 "piotroski_score":   (forced_val.get("piotroski") or {}).get("score")                                                if forced_val else None,
                 "fcf_lucro_ratio":   ((forced_val.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio")    if forced_val else None,
-                "dy_real":           forced_val.get("dy_real")  if forced_val else None,
+                "dy_real":           live_f["dy_real"]          if forced_val else None,
                 "payout":            forced_val.get("payout")   if forced_val else None,
-                # owner_earnings_positivo não disponível em valuations.json; _calc_unified_rank usa True por padrão (sem penalty)
+                "owner_earnings_positivo": forced_oe,
             }
             forced_unified_rank = _calc_unified_rank(_rank_input) if forced_val else None
             position = {
@@ -338,23 +343,8 @@ def load() -> dict:
         total_investido += total_inv
         total_atual     += valor_atual  # já recalculado com preço do cache
 
-    # ── FIIs — buscar dividendos últimos 12 meses via yfinance ──────
-    def _fii_dy(ticker: str) -> Optional[float]:
-        """Retorna dividends_sum_12m para um FII via yfinance."""
-        try:
-            divs = yf.Ticker(f"{ticker}.SA").dividends
-            if divs is None or len(divs) == 0:
-                return None
-            cutoff = datetime.now(tz=divs.index.tz) - timedelta(days=365)
-            return float(divs[divs.index >= cutoff].sum()) or None
-        except Exception:
-            return None
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        fii_div_sums = dict(zip(
-            [f[0] for f in fii_list],
-            pool.map(_fii_dy, [f[0] for f in fii_list])
-        ))
+    # ── FIIs — buscar dividendos últimos 12 meses com cache de 6h ────
+    fii_div_sums = dividend_service.rolling_12m_paid_many([f[0] for f in fii_list])
 
     # ── FIIs — posições simplificadas ────────────────────────────────
     fii_positions       = []

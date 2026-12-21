@@ -151,11 +151,11 @@ def _build_entry(ticker: str, price_now: float, valuation: dict, history: dict, 
 
     # Selo Buffett: Moat FORTE (>=7) + FCF quality ok + Owner Earnings positivo
     buffett_cf = history.get("buffett_cashflow") or {}
-    oe_positivo = buffett_cf.get("owner_earnings_positivo", False)
+    oe_positivo = buffett_cf.get("owner_earnings_positivo")
     is_buffett_seal = (
         buffett_moat.get("score", 0) >= 7
         and buffett_cf.get("fcf_quality_ok", False)
-        and oe_positivo
+        and (oe_positivo is True)
     )
 
     fcf_lucro_ratio = (buffett_moat.get("cashflow_values") or {}).get("fcf_lucro_ratio")
@@ -246,7 +246,7 @@ def _calc_unified_rank(e: dict):
     )
 
     penalty = 1.0
-    if not e.get("owner_earnings_positivo", True):
+    if e.get("owner_earnings_positivo") is False:
         penalty *= 0.85
     if fcf_r is not None and fcf_r < 0:
         penalty *= 0.85
@@ -336,19 +336,7 @@ def run(tickers: Optional[List[str]] = None, force: bool = False, delay: float =
 
 
 def _save_decision_stocks(entries: List[dict]) -> None:
-    from datetime import datetime
-    import json
-
-    BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(BASE_DIR, "data", "decision_stocks.json")
-
-    data = {
-        "last_updated": datetime.now().isoformat(),
-        "total": len(entries),
-        "stocks": entries,
-    }
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    repo.save_decision_stocks(entries)
 
 
 if __name__ == "__main__":

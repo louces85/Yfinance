@@ -1056,3 +1056,15 @@ def _is_best(sector_info):
 | Backups da planilha mantidos | 30 | `CUSTODY_BACKUP_KEEP = 30` |
 | Tempo máximo do LibreOffice por gravação | 60 s | `CUSTODY_LO_TIMEOUT_SECONDS = 60` |
 | Tolerância da conferência pós-gravação | R$ 0,000001 | `CUSTODY_FLOAT_TOLERANCE = 1e-6` |
+
+### Saneamento Contábil, Cambial, Proventos & Contexto Macro (Etapas 1 & 2)
+
+| Regra / Cálculo | Especificação | Constante / Módulo |
+|---|---|---|
+| **Janela `dividends_sum_12m`** | Corte exato de `365 dias` corridos (`index >= now - 365d`), excluindo o 13º mês residual | `history_fetcher.py`, `dividend_service.py` |
+| **`owner_earnings_positivo` Tri-State** | `True` (`> 0`), `False` (`<= 0`, aplica `× 0.85` no `BRank`) ou `None` (insumo indisponível, sem penalidade injusta) | `buffett_fetcher.py`, `decision_service.py` |
+| **Conversão Cambial `USD → BRL`** | Detectada quando linhas consolidadas (`Receita` e `FCO`/`Investing`) exibem mediana em `[3.0, 8.5]` frente ao StatusInvest (`BRL`); multiplica séries monetárias pela razão auditada do exercício | `FX_DETECT_RATIO_MIN = 3.0`, `FX_DETECT_RATIO_MAX = 8.5` (`fx_sanitizer.py`) |
+| **Saneamento de `EBITDA` e `D&A`** | Corrige distorções de soma YTD do StatusInvest garantindo `EBIT <= ebitda_saneado <= 0.92 × Receita` (`0.98 × Receita` p/ transmissoras de energia RAP) | `EBITDA_MAX_REV_RATIO = 0.92`, `EBITDA_MAX_REV_RATIO_RAP = 0.98` |
+| **`dividend_growing` Blindado** | Neutraliza picos extraordinários de reservas nos anos anteriores (`> 1.40 × mediana_5a`), comparando o último ano contra `0.90 × máx_orgânico_anterior` | `BAZIN_SPIKE_TRUNC_MULT = 1.40` (`fx_sanitizer.py`) |
+| **`payout` Efetivo** | Usa `payout` do StatusInvest se `5% <= payout_si <= 150%` e `|payout_si - payout_calc| <= 35 p.p.`; senão calcula `(div_ref / LPA) × 100` | `PAYOUT_SI_VALID_MIN = 5.0`, `PAYOUT_SI_VALID_MAX = 150.0` |
+| **Taxa Real Livre de Risco (`rf_ntnb_real`)** | Média das `NTN-B` (`Tesouro IPCA+` 8–18a sem juros semestrais) em `[4,0%, 8,5%]`; cache anti-403 de `30 dias` e fallback Fisher amortecido `clamp(0.35 × fisher(Selic, IPCA) + 0.65 × 0.065, 4,5%, 8,0%)` | `MACRO_RF_REAL_MIN = 0.040`, `MACRO_RF_REAL_MAX = 0.085` (`market_service.py`) |

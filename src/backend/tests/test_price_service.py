@@ -223,7 +223,7 @@ class TestNeedsUpdate:
         assert svc.needs_update("BBAS3") is True
 
     def test_dentro_do_intervalo_nao_precisa(self):
-        recent = (datetime.now() - timedelta(minutes=30)).isoformat()
+        recent = (datetime.now() - timedelta(hours=PRICE_UPDATE_INTERVAL_HOURS / 2.0)).isoformat()
         entry = {"ticker": "BBAS3", "price_now": 32.0, "last_updated": recent}
         mock_repo = _make_repo(all_prices={"BBAS3": entry})
         svc = PriceService(repository=mock_repo)
@@ -401,6 +401,8 @@ class TestUpdateAll:
         responses = iter([
             _make_mock_response(text=_make_html("10,00")),
             _make_mock_response(text="<html>sem preco</html>"),
+            _make_mock_response(text="<html>sem preco</html>"),
+            _make_mock_response(text="<html>sem preco</html>"),
             _make_mock_response(text=_make_html("20,00")),
         ])
 
@@ -414,6 +416,7 @@ class TestUpdateAll:
 
         mock_repo = _make_repo(all_prices={})
         svc = PriceService(repository=mock_repo, http_client_factory=rotating_factory)
+        svc.fetch_from_yfinance = MagicMock(return_value=None)
 
         results = svc.update_all(tickers=["BBAS3", "FAIL3", "WEGE3"], delay=0)
 
