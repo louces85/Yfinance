@@ -53,6 +53,28 @@ a:hover { text-decoration: underline; }
 .mkt-chg.pos { color: var(--green-s); }
 .mkt-chg.neg { color: var(--red); }
 .mkt-chg.neu { color: var(--muted); }
+.mkt-sep { width: 1px; height: 24px; background: var(--border); margin: 0 2px; }
+/* ─── Vault Backup button ──────────────────────────────────────── */
+.vault-btn {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  height: 30px;
+  padding: 0 11px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: all .15s;
+}
+.vault-btn:hover { color: var(--text); border-color: var(--blue); background: rgba(88,166,255,.12); }
+.vault-btn.ok    { color: var(--green-s); border-color: var(--green-s); background: rgba(57,211,83,.12); }
+.vault-btn.busy  { opacity: .7; cursor: wait; }
 .filter-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .filter-label { color: var(--muted); font-size: 11px; }
 
@@ -994,6 +1016,9 @@ td:first-child  { color: var(--muted); font-size: 12px; }
   <div class="header-meta" id="lastUpdated">
     <span class="meta-label">Atualizado:</span><span class="meta-val" id="lastUpdatedLine">—</span>
   </div>
+  <button class="vault-btn" id="vaultExportBtn" onclick="_exportVaultBackup()" title="Baixar Cofre Histórico Completo (.sqlite portável com todos os balanços, dividendos e JSONs)">
+    ⬇ Backup
+  </button>
   <div class="bell-wrap" id="bellWrap">
     <button class="bell-btn" id="bellBtn" onclick="_bellToggle()" title="Alertas (Radar + stop/alvo do swing)">
       🔔<span class="bell-badge" id="bellBadge"></span>
@@ -1811,7 +1836,7 @@ function _renderMarketBar(mkt) {
     { key: 'OURO',  label: 'OURO',  fmt: v => 'US$ ' + v.toLocaleString('pt-BR', {maximumFractionDigits: 0}) + '/oz' },
   ];
 
-  bar.innerHTML = cfg.map(({ key, label, fmt }) => {
+  const itemsHtml = cfg.map(({ key, label, fmt }) => {
     const d = mkt.data[key];
     if (!d || d.price == null) return '';
     const chg = d.change_pct;
@@ -1823,6 +1848,64 @@ function _renderMarketBar(mkt) {
       <span class="mkt-chg ${chgCls}">${chgStr}</span>
     </div>`;
   }).join('');
+
+  let macroHtml = '';
+  if (mkt.macro && mkt.macro.rf_ntnb_real != null) {
+    const m = mkt.macro;
+    const selicPct = m.selic_annual != null ? (m.selic_annual * 100).toFixed(2).replace('.', ',') + '%' : '—';
+    const ipcaPct  = m.ipca_12m != null ? (m.ipca_12m * 100).toFixed(2).replace('.', ',') + '%' : '—';
+    const ntnbPct  = (m.rf_ntnb_real * 100).toFixed(2).replace('.', ',') + '%';
+    const srcLbl   = m.rf_ntnb_source === 'tesouro_direto' ? 'Tesouro IPCA+' : (m.rf_ntnb_source === 'cached_30d' ? 'Cache 30d' : 'Fisher Real');
+    macroHtml = `<div class="mkt-sep"></div>
+      <div class="mkt-item" title="Selic Meta (BCB SGS 432) e IPCA acumulado 12m (BCB SGS 433)">
+        <span class="mkt-label">SELIC</span>
+        <span class="mkt-val">${selicPct}</span>
+        <span class="mkt-chg neu">IPCA ${ipcaPct}</span>
+      </div>
+      <div class="mkt-item" title="Taxa livre de risco real brasileira usada no Custo de Capital (Ke real)">
+        <span class="mkt-label">NTN-B REAL</span>
+        <span class="mkt-val" style="color:var(--blue)">IPCA+ ${ntnbPct}</span>
+        <span class="mkt-chg neu">${srcLbl}</span>
+      </div>`;
+  }
+
+  bar.innerHTML = itemsHtml + macroHtml;
+}
+
+async function _exportVaultBackup() {
+  const btn = document.getElementById('vaultExportBtn');
+  if (!btn || btn.classList.contains('busy')) return;
+  const origHtml = btn.innerHTML;
+  btn.classList.add('busy');
+  btn.innerHTML = '⏳ Gerando...';
+  try {
+    const res = await fetch('/api/backup/export');
+    if (!res.ok) throw new Error('Falha HTTP ' + res.status);
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = cd.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : ('b3_vault_' + new Date().toISOString().slice(0, 10) + '.sqlite');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    btn.classList.remove('busy');
+    btn.classList.add('ok');
+    btn.innerHTML = '✓ Baixado';
+    setTimeout(() => {
+      btn.classList.remove('ok');
+      btn.innerHTML = origHtml;
+    }, 2500);
+  } catch (err) {
+    btn.classList.remove('busy');
+    btn.innerHTML = '⚠ Erro';
+    console.error('Erro ao exportar backup:', err);
+    setTimeout(() => { btn.innerHTML = origHtml; }, 2500);
+  }
 }
 
 async function loadMarket() {
