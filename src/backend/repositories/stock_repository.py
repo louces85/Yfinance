@@ -480,6 +480,9 @@ def merge_financials_entry(old_entry: Optional[dict], new_entry: dict) -> dict:
     if isinstance(new_tri, dict) and new_tri:
         old_tri = merged.get("trimestral") if isinstance(merged.get("trimestral"), dict) else {}
         out_tri = copy.deepcopy(old_tri)
+        for meta_k, meta_v in new_tri.items():
+            if meta_k not in ("quarters", "dre", "balanco", "fluxo_caixa") and meta_v is not None:
+                out_tri[meta_k] = copy.deepcopy(meta_v)
         old_q = list(old_tri.get("quarters") or [])
         new_q = list(new_tri.get("quarters") or [])
         seen_q = set()
@@ -489,7 +492,14 @@ def merge_financials_entry(old_entry: Optional[dict], new_entry: dict) -> dict:
                 seen_q.add(q)
                 merged_q.append(q)
         if merged_q:
+            def _q_sort(lbl):
+                s = str(lbl)
+                if len(s) >= 6 and s[1] == "T" and s[0].isdigit() and s[2:].isdigit():
+                    return (int(s[2:]), int(s[0]))
+                return (0, 0)
+            merged_q.sort(key=_q_sort, reverse=True)
             out_tri["quarters"] = merged_q
+            out_tri["last_quarter"] = merged_q[0]
         for sub_sec in ("dre", "balanco", "fluxo_caixa"):
             ns = new_tri.get(sub_sec)
             if not isinstance(ns, dict):

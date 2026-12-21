@@ -320,7 +320,9 @@ def _build_entry(
         "is_bronze":               is_bronze,
         "is_buffett_seal":         is_buffett_seal,
         "owner_earnings_positivo": oe_positivo,
+        "veto_ano_corrente":       bool(live_val.get("veto_ano_corrente")),
         "current_year_status":     curr_yr.get("status"),
+        "current_year_state":      curr_yr.get("state"),
         "current_year_label":      curr_yr.get("period_label"),
         "current_year_yoy_pct":    curr_yr.get("lucro_ytd_yoy_pct"),
         "unified_rank":            u_rank,
@@ -339,9 +341,12 @@ def _calc_unified_rank(e: dict):
     pio_n = (e.get("piotroski_score") or 0) / 9.0
 
     fcf_r = _safe_float(e.get("fcf_lucro_ratio"))
-    if fcf_r is not None:
+    if archetype == "FIN_BANCOS_SEG":
+        roe_v = _safe_float(e.get("roe"))
+        fcf_n = min(max(roe_v / 25.0, 0.0), 1.0) if roe_v is not None else 0.3
+    elif fcf_r is not None:
         fcf_n = min(max(fcf_r, 0.0), 1.5) / 1.5
-    elif archetype in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
+    elif archetype == "FIN_FEE_HOLDING":
         roe_v = _safe_float(e.get("roe"))
         fcf_n = min(max(roe_v / 25.0, 0.0), 1.0) if roe_v is not None else 0.3
     else:

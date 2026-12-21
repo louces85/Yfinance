@@ -304,12 +304,13 @@ BRank_base = 0.30 × score_n
 | `fcf_lucro_ratio` | **10%** | Qualidade do lucro — distingue lucro contábil de caixa real |
 | `payout` | **5%** | Sustentabilidade. Peso menor: Score já cobre faixa 40–80% de forma binária |
 
-#### Passo 3 — Gates Binários (penalidades multiplicativas)
+#### Passo 3 — Gates Binários e Pulso do Ano Corrente (`BRank_MIN_PENALTY_MULT = 0.72`)
 
-| Condição | Penalidade | Por que multiplicativo |
-|---------|-----------|----------------------|
-| `owner_earnings_positivo = False` | × 0.85 (−15%) | Empresa consome mais caixa do que gera — sinal grave para Buffett |
-| `fcf_lucro_ratio < 0` (FCF negativo) | × 0.85 (−15%) | FCF negativo: empresa não gera caixa suficiente para cobrir investimentos |
+| Condição | Penalidade | Regra Setorial |
+|---------|-----------|----------------|
+| `owner_earnings_positivo is False` / `fcf_lucro_ratio < 0` | `× 0.85` (ou `0.92` em Concessões c/ `FCO > 0`) | `FIN_BANCOS_SEG` é isento de FCO industrial; `None` nunca penaliza |
+| `current_year_status == "DETERIORANDO"` | `× 0.85` + trava `COMPRA_FORTE → MONITORAR` | Máquina de estados *sign-safe* (`TURNAROUND`, `VIRA_PREJUIZO`, `REDUZ_PREJUIZO`, `APROFUNDA_PREJUIZO`) |
+| **Piso Anti-Colapso** | `penalty >= 0.72` | Limita penalidade combinada máxima a `−28%` |
 
 **Por que multiplicativo:** subtrair valor fixo seria arbitrário. Multiplicar por 0.85 aplica penalidade **proporcional** — empresa com BRank 80 cai para 68; com BRank 40 cai para 34.
 

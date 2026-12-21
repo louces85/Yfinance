@@ -95,6 +95,9 @@
               │        (Flask REST)         │
               │                             │
               │  GET /api/decision          │
+              │  GET /api/valuation/<t>     │  ← recalcula métricas ao vivo
+              │  GET /api/financials/<t>    │  ← DRE 10a + TTM + trimestral 1T..4T
+              │  GET /api/backup/export     │  ← exporta cofre SQLite frio
               │  GET /api/portfolio         │
               │  GET /api/chart/<ticker>    │
               │  GET /api/favoritos         │
@@ -436,7 +439,7 @@ Fluxo de Caixa:
 
 **Flags de linha de comando:**
 
-| Comando | Comportamento |
+| Flag | Comportamento |
 |---------|--------------|
 | `python financials_fetcher.py` | Atualiza todos os tickers válidos (respeita intervalo 30 dias) |
 | `python financials_fetcher.py BBAS3 PETR4` | Tickers específicos |
@@ -444,6 +447,7 @@ Fluxo de Caixa:
 | `python financials_fetcher.py BBAS3 --force` | Força ticker específico |
 | `python financials_fetcher.py --update` | **Detecta e atualiza apenas tickers defasados** (≥ 2 anos) |
 | `python financials_fetcher.py --update --force` | Força todos os defasados, ignora intervalo |
+| `python financials_fetcher.py --quarters` | **Coleta trimestres `1T..4T`** da fila suave (`get_quarterly_queue`, 12 ativos/dia sincronizados com janelas CVM) via `yfinance` + complemento StatusInvest c/ circuit-breaker |
 
 **Detecção de tickers defasados (`get_stale_tickers`):**
 

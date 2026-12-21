@@ -51,8 +51,12 @@ def _refresh_price_derived(val: dict, price_now: Optional[float]) -> dict:
         else _safe_float(val.get("avg_dividends_5y"), 0)
     )
 
+    zone = _calc_zone(price_now, target_6 or 0, target_8 or 0, target_5 or 0)
+    if ((val.get("current_year") or {}).get("status")) == "DETERIORANDO" and zone == "COMPRA_FORTE":
+        zone = "MONITORAR"
+
     return {
-        "zone":        _calc_zone(price_now, target_6 or 0, target_8 or 0, target_5 or 0),
+        "zone":        zone,
         "dy_real":     round((div_ref / price_now) * 100, 2) if div_ref and div_ref > 0 else None,
         "p_now_p_min": round(price_now / price_min, 4) if price_min and price_min > 0 else None,
         "gain_pct":    round(((target_6 - price_now) / price_now) * 100, 2) if target_6 else None,

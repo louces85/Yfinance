@@ -2058,19 +2058,22 @@ async function openDetail(ticker, e) {
   const dec = allData.find(s => s.ticker === ticker) || {};
 
   // Fast fetches (disk reads ~5ms each) — run in parallel
-  const [valRes, histRes] = await Promise.all([
+  const [valRes, histRes, finRes] = await Promise.all([
     fetch(`/api/valuation/${ticker}`).then(r => r.json()).catch(() => ({})),
     fetch(`/api/history/${ticker}`).then(r => r.json()).catch(() => ({})),
+    fetch(`/api/financials/${ticker}`).then(r => r.ok ? r.json() : {}).catch(() => ({})),
   ]);
 
   // Para ativos fora do screening (FORA_CRITERIOS), usa val como fonte de dados
   // pois dec (decision_stocks) estará vazio para esses ativos
   const effectiveDec = dec.ticker ? dec : _decFromVal(ticker, valRes);
 
-  // Armazena refs para o relatório
+  // Armazena refs para o relatório e toggle Anual/Trimestral
   _currentHistRef = histRes;
   _currentDecRef  = effectiveDec;
   _currentValRef  = valRes;
+  window._currentFinRef = finRes || {};
+  window._finModalView  = 'annual';
 
   // ── Render immediately with fast data
   renderElementCard(ticker, effectiveDec, valRes);
@@ -2078,7 +2081,7 @@ async function openDetail(ticker, e) {
   renderCriteria(valRes.flags || {});
   renderIndicators(valRes.indicators || {});
   renderPiotroski(valRes.piotroski || null);
-  renderBuffettMoat(valRes.buffett_moat || null);
+  renderBuffettMoat(valRes.buffett_moat || null, valRes, window._currentFinRef);
   renderDivChart(histRes, null);
 
   // ── Background fetches (slow — Yahoo Finance + network)
@@ -2224,6 +2227,23 @@ function renderElementCard(ticker, dec, val) {
       CICLICAS_COMMODITIES: 'Arquétipo: Cíclicas & Commodities',
       COMPOUNDERS_GERAL: 'Arquétipo: Compounders',
     })[val.archetype || dec.archetype] || (val.archetype || dec.archetype)}</div>` : ''}
+    ${(() => {
+      const cy = val.current_year || {};
+      const st = cy.status || dec.current_year_status;
+      if (!st || st === 'SEM_DADOS') return '';
+      const lbl = cy.period_label || dec.current_year_label || 'Ano';
+      const yoy = cy.lucro_ytd_yoy_pct != null ? cy.lucro_ytd_yoy_pct : dec.current_year_yoy_pct;
+      const yoyTxt = yoy != null ? ` (${yoy >= 0 ? '+' : ''}${yoy.toFixed(1)}%)` : '';
+      const cfg = {
+        FORTE:        { icon: '🟢', col: 'var(--green-s)', bg: 'rgba(57,211,83,.12)', txt: 'Pulso Forte' },
+        ATENCAO:      { icon: '🟡', col: 'var(--yellow)',  bg: 'rgba(210,153,34,.14)', txt: 'Atenção no Ano' },
+        DETERIORANDO: { icon: '🔴', col: 'var(--red)',     bg: 'rgba(248,81,73,.14)', txt: 'Deteriorando' },
+      }[st] || { icon: '⚪', col: 'var(--muted)', bg: 'rgba(139,148,158,.12)', txt: st };
+      const vetoHtml = (val.veto_ano_corrente || dec.veto_ano_corrente)
+        ? `<div style="margin-top:4px;font-size:9px;color:var(--yellow);text-align:center">🛡 Trava ativa: FORTE → AGUARDAR</div>`
+        : '';
+      return `<div style="margin-top:6px;padding:3px 8px;border-radius:12px;background:${cfg.bg};color:${cfg.col};font-size:10px;font-weight:600;text-align:center">${cfg.icon} ${cfg.txt} · ${lbl}${yoyTxt}</div>${vetoHtml}`;
+    })()}
     <hr class="elem-divider">
     ${foraWarning}
     <div class="radar-wrap"><canvas id="radarChart"></canvas></div>
@@ -3052,7 +3072,45 @@ const MOAT_LABELS = {
   moat_div_crescente:    'Dividendo crescente (5 anos)',
 };
 
-function renderBuffettMoat(moat) {
+function switchModalFinTab(mode) {
+  window._finModalView = mode;
+  renderBuffettMoat(
+    (_currentValRef && _currentValRef.buffett_moat) || null,
+    _currentValRef || {},
+    window._currentFinRef || {},
+  );
+}
+
+async function refreshSingleTickerQuarters(ticker) {
+  if (!ticker) return;
+  const btn = document.getElementById('btnFetchQuartersModal');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Coletando trimestres...'; }
+  try {
+    await fetch('/api/financials/refresh_quarters', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tickers: [ticker], force: true, limit: 1 }),
+    });
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 1200));
+      const st = await fetch('/api/financials/refresh_quarters/status').then(r => r.json()).catch(() => ({ running: false }));
+      if (!st.running) break;
+    }
+    const [valRes, finRes] = await Promise.all([
+      fetch(`/api/valuation/${ticker}`).then(r => r.json()).catch(() => ({})),
+      fetch(`/api/financials/${ticker}`).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+    ]);
+    _currentValRef = valRes;
+    window._currentFinRef = finRes || {};
+    window._finModalView = 'quarterly';
+    renderElementCard(ticker, _currentDecRef || { ticker }, valRes);
+    renderBuffettMoat(valRes.buffett_moat || null, valRes, window._currentFinRef);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '⟳ Tentar novamente'; }
+  }
+}
+
+function renderBuffettMoat(moat, valArg, finArg) {
   const box = document.getElementById('buffettMoatBox');
   if (!moat || !moat.flags) {
     box.innerHTML = '<div style="color:var(--muted);padding:12px">Dados indisponíveis</div>';
@@ -3168,20 +3226,28 @@ function renderBuffettMoat(moat) {
   function _fmtPct(v) { return v != null ? v.toFixed(1) + '%' : '—'; }
   function _fmtVal(v) { return fmtBillions(v); }
 
+  const valObj   = valArg || _currentValRef || {};
+  const finObj   = finArg || window._currentFinRef || {};
+  const viewMode = window._finModalView || 'annual';
+
   const trAvail  = tv.trends_available === true;
   const anos     = tv.anos ? [...tv.anos].reverse() : [];  // mais antigo primeiro (4a yfinance)
 
-  // Dados estendidos (até 10 anos, StatusInvest)
+  // Dados estendidos (até 10 anos + TTM, StatusInvest)
   const useExt   = tv.ext_anos && tv.ext_anos.length >= 2;
-  const anosExib = useExt ? [...tv.ext_anos].reverse() : anos;  // mais antigo primeiro
-  const nAnos    = anosExib.length;
-  const srcLabel = useExt ? ` — StatusInvest` : ` — yfinance`;
+  const anosExib = useExt ? [...tv.ext_anos].reverse() : anos;  // mais antigo primeiro, TTM no fim
+  const anosNum  = anosExib.filter(a => /^\d{4}$/.test(String(a)));
+  const hasTtm   = anosExib.some(a => String(a).toUpperCase() === 'TTM');
+  const nAnos    = anosNum.length;
+  const srcLabel = useExt ? `${hasTtm ? ' + TTM' : ''} — StatusInvest` : ` — yfinance`;
 
-  // Anos faltantes: entre o último ano disponível e o ano atual (exclusive)
+  // Anos faltantes: calculado estritamente sobre anos numéricos (nunca parseInt('TTM')!)
   const _anoAtual = new Date().getFullYear();
-  const _ultimoAno = anosExib.length > 0 ? parseInt(anosExib[anosExib.length - 1]) : _anoAtual;
+  const _ultimoAno = anosNum.length > 0 ? parseInt(anosNum[anosNum.length - 1], 10) : _anoAtual;
   const anosFaltantes = [];
-  for (let y = _ultimoAno + 1; y < _anoAtual; y++) anosFaltantes.push(String(y));
+  if (!hasTtm) {
+    for (let y = _ultimoAno + 1; y < _anoAtual; y++) anosFaltantes.push(String(y));
+  }
   const dataDesatualizada = anosFaltantes.length > 0;
   const naoRecorrente = tv.resultado_nao_recorrente === true;
 
@@ -3262,20 +3328,99 @@ function renderBuffettMoat(moat) {
   const _nrBadge = naoRecorrente
     ? `<div style="margin:0 12px 8px;padding:5px 8px;background:rgba(210,153,34,.1);border:1px solid rgba(210,153,34,.4);border-radius:6px;font-size:11px;color:var(--yellow);display:flex;align-items:center;gap:6px">
         <span style="font-size:13px">⚠</span>
-        <span><strong>Possível resultado não recorrente:</strong> margem líquida do último ano é ≥ 1,8× a média dos 4 anos anteriores com receita estagnada. Verifique eventos tributários ou extraordinários antes de usar os scores.</span>
+        <span><strong>Possível resultado não recorrente:</strong> spike extraordinário de margem líquida detectado (LPA recorrente ajustado automaticamente no valuation). Verifique créditos tributários ou não operacionais.</span>
        </div>`
     : '';
 
-  const trendsSection = trAvail ? `
-    <div style="border-top:1px solid var(--border);padding:10px 0 8px;margin-top:4px">
-      <div style="font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.5px;margin-bottom:8px;padding:0 12px">TENDÊNCIAS HISTÓRICAS (${nAnos} ANOS${srcLabel})</div>
+  const cy = valObj.current_year || finObj.current_year || {};
+  const _pulseBanner = (() => {
+    if (!cy || !cy.status || cy.status === 'SEM_DADOS') return '';
+    const mapSt = {
+      FORTE:        { icon: '🟢', col: 'var(--green-s)', bg: 'rgba(57,211,83,.09)', bd: 'rgba(57,211,83,.35)', lbl: 'ANO CORRENTE FORTE' },
+      ATENCAO:      { icon: '🟡', col: 'var(--yellow)',  bg: 'rgba(210,153,34,.10)', bd: 'rgba(210,153,34,.35)', lbl: 'ATENÇÃO NO ANO CORRENTE' },
+      DETERIORANDO: { icon: '🔴', col: 'var(--red)',     bg: 'rgba(248,81,73,.10)', bd: 'rgba(248,81,73,.40)', lbl: 'DETERIORAÇÃO NO ANO CORRENTE' },
+    }[cy.status] || { icon: '⚪', col: 'var(--muted)', bg: 'rgba(139,148,158,.08)', bd: 'var(--border)', lbl: cy.status };
+    const yoyStr = cy.lucro_ytd_yoy_pct != null ? `${cy.lucro_ytd_yoy_pct >= 0 ? '+' : ''}${cy.lucro_ytd_yoy_pct.toFixed(1)}%` : '—';
+    const ebStr  = cy.ebitda_ytd_yoy_pct != null ? ` · EBITDA ${cy.ebitda_ytd_yoy_pct >= 0 ? '+' : ''}${cy.ebitda_ytd_yoy_pct.toFixed(1)}%` : '';
+    const qStr   = (cy.last_quarter_label && cy.last_quarter_yoy_pct != null)
+      ? ` · Últ. tri (${cy.last_quarter_label}): ${cy.last_quarter_yoy_pct >= 0 ? '+' : ''}${cy.last_quarter_yoy_pct.toFixed(1)}%`
+      : '';
+    return `<div style="margin:0 12px 8px;padding:6px 10px;background:${mapSt.bg};border:1px solid ${mapSt.bd};border-radius:6px;font-size:11px;color:${mapSt.col};display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+      <span><strong>${mapSt.icon} ${mapSt.lbl}</strong> (${cy.state || '—'})</span>
+      <span style="color:var(--fg)">Período <strong>${cy.period_label || '—'}</strong>: Lucro YoY <strong>${yoyStr}</strong>${ebStr}${qStr}</span>
+    </div>`;
+  })();
+
+  const triData = finObj.trimestral || {};
+  const triQuarters = (triData.quarters && triData.quarters.length) ? [...triData.quarters].slice(0, 8).reverse() : [];
+  const curTicker = (_currentDecRef && _currentDecRef.ticker) || finObj.ticker || '';
+
+  const toggleBarHtml = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;margin-bottom:8px;flex-wrap:wrap">
+      <div style="font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.5px">
+        ${viewMode === 'quarterly'
+          ? `RESULTADOS TRIMESTRAIS (${triQuarters.length ? triQuarters.length + ' TRIMESTRES' : 'SEM COLETA'})`
+          : `TENDÊNCIAS HISTÓRICAS (${nAnos} ANOS${srcLabel})`}
+      </div>
+      <div style="display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;font-size:11px">
+        <button type="button" onclick="switchModalFinTab('annual')" style="padding:3px 9px;border:none;cursor:pointer;background:${viewMode === 'annual' ? 'rgba(88,166,255,.18)' : 'transparent'};color:${viewMode === 'annual' ? 'var(--blue)' : 'var(--muted)'};font-weight:${viewMode === 'annual' ? '700' : '500'}">Anual (10a + TTM)</button>
+        <button type="button" onclick="switchModalFinTab('quarterly')" style="padding:3px 9px;border:none;border-left:1px solid var(--border);cursor:pointer;background:${viewMode === 'quarterly' ? 'rgba(88,166,255,.18)' : 'transparent'};color:${viewMode === 'quarterly' ? 'var(--blue)' : 'var(--muted)'};font-weight:${viewMode === 'quarterly' ? '700' : '500'}">Trimestral (1T..4T)</button>
+      </div>
+    </div>`;
+
+  const quarterlyTableHtml = (() => {
+    if (!triQuarters.length) {
+      return `<div style="padding:12px;text-align:center;color:var(--muted);font-size:12px">
+        <div style="margin-bottom:8px">Trimestres 1T..4T ainda não coletados na fila diária para <strong>${curTicker}</strong>.</div>
+        <button id="btnFetchQuartersModal" type="button" onclick="refreshSingleTickerQuarters('${curTicker}')" style="padding:5px 12px;border-radius:6px;border:1px solid var(--blue);background:rgba(88,166,255,.14);color:var(--blue);font-size:11px;font-weight:600;cursor:pointer">⟳ Coletar Trimestres Agora</button>
+      </div>`;
+    }
+    const qDre = triData.dre || {};
+    const qCf  = triData.fluxo_caixa || {};
+    const qRowsConf = [
+      ['Receita Líquida', qDre.receita_liquida || {}, _fmtVal],
+      ['EBIT',            qDre.ebit            || {}, _fmtVal],
+      ['EBITDA',          qDre.ebitda          || {}, _fmtVal],
+      ['Lucro Líquido',   qDre.lucro_liquido   || {}, _fmtVal],
+      ['Margem Líquida',  qDre.margem_liquida  || {}, _fmtPct],
+      ['FCO (Operac.)',   qCf.fco              || {}, _fmtVal],
+      ['FCF (Caixa Livre)', qCf.fcf            || {}, _fmtVal],
+    ];
+    const bodyRows = qRowsConf.map(([rLbl, qMap, fn]) => {
+      const hasAny = triQuarters.some(q => qMap[q] != null);
+      if (!hasAny) return '';
+      const tds = triQuarters.map(q => {
+        const valQ = qMap[q];
+        const colStyle = (rLbl === 'Lucro Líquido' && valQ != null && valQ < 0) ? 'color:var(--red);font-weight:600;' : '';
+        return `<td style="text-align:left;padding:7px 8px;font-size:12px;white-space:nowrap;${colStyle}">${valQ != null ? fn(valQ) : '—'}</td>`;
+      }).join('');
+      return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05)">
+        <td style="padding:7px 8px;font-size:12px;white-space:nowrap;text-align:left;color:var(--muted)">${rLbl}</td>
+        ${tds}
+      </tr>`;
+    }).join('');
+    return `<div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;min-width:420px;text-align:left">
+        <thead>
+          <tr style="border-bottom:1px solid var(--border)">
+            <th style="font-size:11px;color:var(--muted);font-weight:400;text-align:left;padding:5px 8px;white-space:nowrap">Trimestre Civil</th>
+            ${triQuarters.map(q => `<th style="font-size:11px;color:var(--blue);font-weight:600;text-align:left;padding:5px 8px;white-space:nowrap">${q}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+      <div style="font-size:9px;color:var(--muted);margin-top:4px;padding:0 12px">Fonte: ${triData._source || 'yfinance'} · Trimestres civis normalizados (1T..4T) em R$</div>
+    </div>`;
+  })();
+
+  const annualBodyHtml = trAvail ? `
       ${_desatualizadoBadge}${_nrBadge}
       <div style="overflow-x:auto">
       <table style="width:100%;border-collapse:collapse;min-width:420px;text-align:left">
         <thead>
           <tr style="border-bottom:1px solid var(--border)">
             <th style="font-size:11px;color:var(--muted);font-weight:400;text-align:left;padding:5px 8px;white-space:nowrap">Indicador</th>
-            ${anosExib.map(a => `<th style="font-size:11px;color:var(--muted);font-weight:400;text-align:left;padding:5px 8px;white-space:nowrap">${a}</th>`).join('')}
+            ${anosExib.map(a => `<th style="font-size:11px;color:${String(a).toUpperCase() === 'TTM' ? 'var(--blue)' : 'var(--muted)'};font-weight:${String(a).toUpperCase() === 'TTM' ? '700' : '400'};text-align:left;padding:5px 8px;white-space:nowrap">${a}</th>`).join('')}
             ${anosFaltantes.map(a => `<th style="font-size:11px;color:var(--red);font-weight:600;text-align:left;padding:5px 8px;white-space:nowrap">${a}</th>`).join('')}
             <th style="font-size:11px;color:var(--muted);font-weight:400;padding:5px 8px"></th>
           </tr>
@@ -3286,11 +3431,14 @@ function renderBuffettMoat(moat) {
       </table>
       </div>
       ${cashTrendTable}
-      ${!useExt ? '<div style="font-size:9px;color:var(--muted);margin-top:4px;padding:0 12px">Dívida, CapEx/Receita e SG&A/Receita: ↓ CAINDO = positivo</div>' : ''}
-    </div>` : `
-    <div style="border-top:1px solid var(--border);padding:8px 12px 6px;margin-top:4px">
-      <div style="font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.5px;margin-bottom:4px">TENDÊNCIAS HISTÓRICAS</div>
-      <div style="font-size:11px;color:var(--muted)">⚠ Dados históricos não disponíveis para este ativo.</div>
+      ${!useExt ? '<div style="font-size:9px;color:var(--muted);margin-top:4px;padding:0 12px">Dívida, CapEx/Receita e SG&A/Receita: ↓ CAINDO = positivo</div>' : ''}`
+    : `<div style="font-size:11px;color:var(--muted);padding:4px 12px">⚠ Dados históricos anuais não disponíveis para este ativo.</div>`;
+
+  const trendsSection = `
+    <div style="border-top:1px solid var(--border);padding:10px 0 8px;margin-top:4px">
+      ${toggleBarHtml}
+      ${_pulseBanner}
+      ${viewMode === 'quarterly' ? quarterlyTableHtml : annualBodyHtml}
     </div>`;
 
   // --- Fase 4: Gauge bar ---

@@ -41,6 +41,7 @@ from services import portfolio_operations_service
 from services import darf_service
 from services import dividend_service
 from services import history_dashboard_service
+from services import financials_fetcher
 from services import valuation_calculator
 from services.price_service import PriceService as _PriceService
 
@@ -167,6 +168,67 @@ def valuation(ticker):
             _moat.get("label"),
         )
     return jsonify(entry)
+
+
+# ---------------------------------------------------------------------------
+# API — demonstrativos anuais + trimestrais (`1T..4T`) e fila trimestral
+# ---------------------------------------------------------------------------
+
+_quarters_lock = threading.Lock()
+_quarters_running = False
+_quarters_last_run = None
+
+
+@app.route("/api/financials/<ticker>")
+def get_financials_detail(ticker):
+    t = ticker.upper()
+    fin = valuation_calculator._get_financials_with_sibling(t)
+    if fin is None:
+        return jsonify({"error": "not found"}), 404
+    val = repo.get_valuation(t)
+    arq = (val or {}).get("archetype") or "COMPOUNDERS_GERAL"
+    pulse = valuation_calculator.calc_current_year_pulse(fin, archetype=arq)
+    return jsonify({
+        "ticker":       t,
+        "dre":          fin.get("dre") or {},
+        "balanco":      fin.get("balanco") or {},
+        "fluxo_caixa":  fin.get("fluxo_caixa") or {},
+        "trimestral":   fin.get("trimestral") or {},
+        "current_year": pulse,
+    })
+
+
+@app.route("/api/financials/refresh_quarters", methods=["POST"])
+def refresh_quarters_api():
+    global _quarters_running, _quarters_last_run
+    body = request.get_json(silent=True) or {}
+    tickers = body.get("tickers")
+    limit = int(body.get("limit") or 12)
+    force = bool(body.get("force", False))
+
+    with _quarters_lock:
+        if _quarters_running:
+            return jsonify({"status": "running", "last_run": _quarters_last_run})
+        _quarters_running = True
+
+    def _worker():
+        global _quarters_running, _quarters_last_run
+        try:
+            updated = financials_fetcher.update_quarters(tickers=tickers, force=force, limit=limit)
+            if updated:
+                valuation_calculator.update_all(tickers=list(updated.keys()))
+            _quarters_last_run = datetime.now().isoformat()
+        finally:
+            with _quarters_lock:
+                _quarters_running = False
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return jsonify({"status": "started"})
+
+
+@app.route("/api/financials/refresh_quarters/status")
+def refresh_quarters_status():
+    return jsonify({"running": _quarters_running, "last_run": _quarters_last_run})
 
 
 # ---------------------------------------------------------------------------

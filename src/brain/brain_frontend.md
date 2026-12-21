@@ -11,7 +11,7 @@
 Sempre visível no topo. Da esquerda para a direita:
 
 ```
-[ ⬡ YFINANCE ]  [ Screening | Carteira | Favoritos | Radar | Swing ]  [ Market Bar ]  [ Atualizado: HH:MM ]  [ 🔔 ]
+[ ⬡ YFINANCE ]  [ Screening | Carteira | Favoritos | Radar | Swing ]  [ Market Bar (+ SELIC / NTN-B REAL) ]  [ Atualizado: HH:MM ]  [ ⬇ Backup ]  [ 🔔 ]
 ```
 
 **Market Bar (`#mktBar`)** — exibe 4 índices de mercado atualizados a cada 30 min:
@@ -89,17 +89,16 @@ Ao clicar em qualquer ativo no Screening, Carteira ou Favoritos, abre o modal co
 
 | Card | Campo | Cor | Observação |
 |------|-------|-----|-----------|
-| Preço Atual | `dec.price_now` | neutro | Google Finance, cache 30 min |
-| **Valor Intrínseco** | `val.dcf.intrinsic_value` | 🟢 se VI > preço / 🔴 se VI < preço | "—" quando P·L ausente/negativo |
-| **Margem de SEG** | `val.dcf.margin_of_safety` | 🟢 ≥20% / 🟡 0–20% / 🔴 negativo | Fórmula: (VI−Preço)/VI×100. Display mínimo: "< −200%" |
-| Target 6% | `dec.price_target_6pct` | verde | Bazin/Barsi |
-| Target 8% | `dec.price_target_8pct` | amarelo | zona agressiva |
-| Potencial | `dec.gain_pct` | verde se ≥0 | upside até Target 6% |
-| DY Real | `dec.dy_real` | verde | `avg_dividends_5y` / preço atual (`decision_service`). Fora do screening (`_decFromVal`): `val.dy_real` do `valuations.json` = soma 12m / preço da apuração. O `tip` do card ainda fala em "últimos 12 meses" |
-| Payout | `dec.payout` | 🔴 se >100% | com linha FCF quando disponível |
-| Acumulação 6m | `dec.accumulation_score` | gradiente | % pregões Barsi |
-| Acumulação 30d | calculado | gradiente | mesmo critério, janela 1 mês |
-| Dividendos por Ano | gráfico `canvas#divChart` | — | span full-width |
+| Preço Atual | `val.price_now` / `dec.price_now` | neutro | Paridade ao vivo entre Screening, Carteira e Modal |
+| **Preço Justo (Base)** | `val.fair_value_band.base` | 🟢 se Base > preço / 🔴 se Base < preço | Exibe `Piso · Teto`, modelo setorial e `Ke real` / `WACC real` |
+| **Margem & Convergência** | `val.dcf.margin_of_safety` | 🟢 ≥20% / 🟡 0–20% / 🔴 negativo | Inclui `g implícito real` (Reverse DCF) e `Convergência 0/3..3/3` |
+| Target 6% | `val.price_target_6pct` | verde | Bazin Sustentável em moeda real (trava presente em deterioração) |
+| Target 8% | `val.price_target_8pct` | amarelo | Zona agressiva sobre dividendo sustentável |
+| Potencial | `val.gain_pct_to_target` | verde se ≥0 | Upside ao vivo até Target 6% Sustentável |
+| DY Sustentável | `val.dy_real` + `val.dy_12m` | verde | Yield recorrente sustentável + linha auxiliar `Pago 12m` |
+| Payout Efetivo | `val.payout` | 🔴 se >100% | Auditado contra LPA econômico + linha FCF |
+| Acumulação 6m / 30d | `dec.accumulation_score` | gradiente | % pregões Barsi |
+| **Pulso & Trimestres** | `val.current_year` + `/api/financials/<t>` | 🟢/🟡/🔴 | Semáforo do Ano Corrente + chaveamento `Anual (10a + TTM)` / `Trimestral (1T..4T)` |
 
 > **Cards removidos (histórico):** `Mín. 6 meses` (suporte técnico) e `Máx. 6 meses` (resistência técnica) foram removidos do modal em abril/2026 para dar lugar aos cards de VI e Margem de SEG. Os campos `price_min_6m` e `price_max_6m` continuam disponíveis nos dados e exibidos na seção Preços do relatório PDF.
 

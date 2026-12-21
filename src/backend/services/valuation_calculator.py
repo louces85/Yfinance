@@ -22,6 +22,7 @@ Compatível estritamente com Python 3.8+.
 
 import copy
 import math
+import re
 import statistics
 import sys
 import os
@@ -195,9 +196,18 @@ def _calc_weighted_score(flags: dict) -> dict:
     }
 
 
-def _extract_dre_hist(dre: dict, metric: str, n: int = 10) -> Tuple[List[str], List[Optional[float]]]:
-    """Extrai série histórica anual de DRE (mais recente primeiro). Retorna (anos, valores)."""
+def _extract_dre_hist(
+    dre: dict,
+    metric: str,
+    n: int = 10,
+    include_ttm: bool = True,
+) -> Tuple[List[str], List[Optional[float]]]:
+    """Extrai série histórica de DRE (mais recente primeiro).
+    Quando `include_ttm=True` e `'ttm'` difere do último exercício fechado,
+    expõe `'TTM'` na posição 0 sem duplicar janela sobreposta em `_calc_tendencia`."""
     raw = dre.get(metric, {})
+    if not isinstance(raw, dict):
+        return [], []
     pairs = []
     for k, v in raw.items():
         try:
@@ -206,20 +216,325 @@ def _extract_dre_hist(dre: dict, metric: str, n: int = 10) -> Tuple[List[str], L
             continue
     pairs.sort(key=lambda x: x[0], reverse=True)
     pairs = pairs[:n]
-    return [str(p[0]) for p in pairs], [p[1] for p in pairs]
+    anos = [str(p[0]) for p in pairs]
+    vals = [p[1] for p in pairs]
+
+    if include_ttm and raw.get("ttm") is not None:
+        v_ttm = _safe_float(raw.get("ttm"))
+        if v_ttm is not None:
+            is_distinct = True
+            if pairs:
+                y0_str = str(pairs[0][0])
+                v_y0 = pairs[0][1]
+                rec_map = dre.get("receita_liquida") if isinstance(dre.get("receita_liquida"), dict) else {}
+                ll_map = dre.get("lucro_liquido") if isinstance(dre.get("lucro_liquido"), dict) else {}
+                same_val = (v_y0 is not None and abs(v_ttm - v_y0) <= 1e-6)
+                rec_ttm = _safe_float(rec_map.get("ttm"))
+                rec_y0 = _safe_float(rec_map.get(y0_str))
+                ll_ttm = _safe_float(ll_map.get("ttm"))
+                ll_y0 = _safe_float(ll_map.get(y0_str))
+                same_rec = (rec_ttm is None or rec_y0 is None or abs(rec_ttm - rec_y0) <= 1.0)
+                same_ll = (ll_ttm is None or ll_y0 is None or abs(ll_ttm - ll_y0) <= 1.0)
+                if same_val and same_rec and same_ll:
+                    is_distinct = False
+            if is_distinct:
+                anos = ["TTM"] + anos
+                vals = [v_ttm] + vals
+
+    return anos, vals
 
 
 def _align_hist_to_anos(dre: dict, metric: str, anos: list) -> List[Optional[float]]:
-    """Alinha valores de uma métrica DRE à lista de anos dada (None se ausente)."""
+    """Alinha valores de uma métrica DRE à lista de anos dada (suporta 'TTM' -> 'ttm')."""
     raw = dre.get(metric, {})
+    if not isinstance(raw, dict):
+        return [None for _ in anos]
     result = []
     for year in anos:
-        v = raw.get(year)
+        if str(year).upper() == "TTM":
+            v = raw.get("ttm") if "ttm" in raw else raw.get("TTM")
+        else:
+            v = raw.get(year)
         try:
             result.append(float(v) if v is not None else None)
         except (TypeError, ValueError):
             result.append(None)
     return result
+
+
+def _series_for_trend(anos: List[str], vals: List[Optional[float]]) -> List[Optional[float]]:
+    """Se `'TTM'` estiver na posição 0, substitui `y0` (posição 1) na regressão linear
+    para impedir dupla contagem de janelas móveis sobrepostas de 12 meses."""
+    if anos and str(anos[0]).upper() == "TTM" and len(vals) >= 2:
+        return [vals[0]] + list(vals[2:])
+    return list(vals)
+
+
+def _detect_resultado_nao_recorrente(dre: dict, archetype: str = "COMPOUNDERS_GERAL") -> bool:
+    """Regra tripla de detecção de spike não recorrente (Seção 3.3.2), compatível com TTM."""
+    if not isinstance(dre, dict):
+        return False
+    yr_list, ml_yr = _extract_dre_hist(dre, "margem_liquida", n=10, include_ttm=False)
+    if len(yr_list) < 4:
+        return False
+
+    clean_4y = [v for v in ml_yr[1:5] if v is not None and v > 0]
+    if len(clean_4y) < 3:
+        return False
+
+    med_4a = float(statistics.median(clean_4y))
+    if med_4a <= 0:
+        return False
+
+    ml_raw = dre.get("margem_liquida") if isinstance(dre.get("margem_liquida"), dict) else {}
+    ll_raw = dre.get("lucro_liquido") if isinstance(dre.get("lucro_liquido"), dict) else {}
+    eb_raw = dre.get("ebit") if isinstance(dre.get("ebit"), dict) else {}
+
+    y0 = yr_list[0]
+    ml_ttm = _safe_float(ml_raw.get("ttm"))
+    ml_y0 = ml_yr[0]
+    ll_ttm = _safe_float(ll_raw.get("ttm"))
+    ll_y0 = _safe_float(ll_raw.get(y0))
+    ebit_ttm = _safe_float(eb_raw.get("ttm"))
+
+    # (a) Spike ativo diretamente na janela TTM
+    if ml_ttm is not None and (ml_ttm / med_4a) >= rules.RNR_SPIKE_TTM_MULT:
+        return True
+
+    # (b) Spike no último ano fechado ainda carregado no TTM (preserva VULC3!)
+    if ml_y0 is not None and (ml_y0 / med_4a) >= rules.RNR_SPIKE_Y0_MULT:
+        if ll_ttm is None or ll_y0 is None or ll_y0 <= 0 or ll_ttm >= 0.80 * ll_y0:
+            return True
+
+    # (c) Lucro Líquido maior que o próprio EBIT em não-financeira c/ margem inflada
+    if archetype not in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
+        if (
+            ebit_ttm is not None and ebit_ttm > 0
+            and ll_ttm is not None and ll_ttm > 1.15 * ebit_ttm
+            and ml_ttm is not None and (ml_ttm / med_4a) >= 1.50
+        ):
+            return True
+
+    return False
+
+
+def _parse_q_label(lbl: str) -> Optional[Tuple[int, int]]:
+    m = re.match(r"^([1-4])T(\d{4})$", str(lbl or "").strip().upper())
+    if not m:
+        return None
+    return int(m.group(2)), int(m.group(1))
+
+
+def calc_current_year_pulse(
+    financials_hist: Optional[dict],
+    history: Optional[dict] = None,
+    archetype: str = "COMPOUNDERS_GERAL",
+) -> dict:
+    """Máquina de Estados Sign-Safe do Ano Corrente (`YTD YoY` trimestral ou fallback `TTM vs y0`).
+    Jamais inverte sinal quando denominadores são negativos ou próximos de zero (Seção 3.5.1)."""
+    empty = {
+        "status":               "SEM_DADOS",
+        "state":                "SEM_DADOS",
+        "period_label":         None,
+        "lucro_ytd_yoy_pct":    None,
+        "ebitda_ytd_yoy_pct":   None,
+        "last_quarter_label":   None,
+        "last_quarter_yoy_pct": None,
+    }
+    if not isinstance(financials_hist, dict):
+        return empty
+
+    dre = financials_hist.get("dre") or {}
+    bal = financials_hist.get("balanco") or {}
+    tri = financials_hist.get("trimestral") or {}
+
+    pl_atual = _latest_dict_val(bal.get("patrimonio_liquido"), prefer_ttm=False)
+    if pl_atual is None and isinstance(tri.get("balanco"), dict):
+        pl_atual = _latest_dict_val((tri.get("balanco") or {}).get("patrimonio_liquido"), prefer_ttm=False)
+
+    ll_curr = None
+    ll_ant = None
+    rec_ant = None
+    eb_curr = None
+    eb_ant = None
+    period_label = None
+    last_q_label = None
+    last_q_yoy_pct = None
+    ll_last_q = None
+
+    # --- Caminho A: Comparação YTD YoY por Trimestres Civis Equivalentes ---
+    tri_dre = (tri.get("dre") or {}) if isinstance(tri, dict) else {}
+    tri_ll = tri_dre.get("lucro_liquido") if isinstance(tri_dre.get("lucro_liquido"), dict) else {}
+    tri_rec = tri_dre.get("receita_liquida") if isinstance(tri_dre.get("receita_liquida"), dict) else {}
+    tri_eb = tri_dre.get("ebitda") if isinstance(tri_dre.get("ebitda"), dict) else {}
+
+    parsed_qs: Dict[int, Dict[int, float]] = {}
+    for qk, qv in tri_ll.items():
+        pq = _parse_q_label(qk)
+        fv = _safe_float(qv)
+        if pq is not None and fv is not None:
+            parsed_qs.setdefault(pq[0], {})[pq[1]] = fv
+
+    for cand_yr in sorted(parsed_qs.keys(), reverse=True):
+        prev_yr = cand_yr - 1
+        if prev_yr not in parsed_qs:
+            continue
+        common_qs = sorted(set(parsed_qs[cand_yr].keys()) & set(parsed_qs[prev_yr].keys()))
+        if not common_qs:
+            continue
+
+        ll_curr = sum(parsed_qs[cand_yr][q] for q in common_qs)
+        ll_ant = sum(parsed_qs[prev_yr][q] for q in common_qs)
+
+        rec_ant_vals = [
+            _safe_float(tri_rec.get("%dT%04d" % (q, prev_yr)))
+            for q in common_qs
+        ]
+        rec_ant_clean = [v for v in rec_ant_vals if v is not None]
+        rec_ant = sum(rec_ant_clean) if rec_ant_clean else None
+
+        eb_c_vals = [_safe_float(tri_eb.get("%dT%04d" % (q, cand_yr))) for q in common_qs]
+        eb_a_vals = [_safe_float(tri_eb.get("%dT%04d" % (q, prev_yr))) for q in common_qs]
+        if all(v is not None for v in eb_c_vals) and all(v is not None for v in eb_a_vals):
+            eb_curr = sum(eb_c_vals)
+            eb_ant = sum(eb_a_vals)
+
+        months_n = len(common_qs) * 3
+        yr_short = str(cand_yr)[-2:]
+        if len(common_qs) == 1:
+            period_label = "%dT%s" % (common_qs[0], yr_short)
+        else:
+            period_label = "%dM%s" % (months_n, yr_short)
+
+        max_q = max(common_qs)
+        last_q_label = "%dT%s" % (max_q, yr_short)
+        ll_last_q = parsed_qs[cand_yr][max_q]
+        ll_prev_q = parsed_qs[prev_yr][max_q]
+        q_floor = max(abs(ll_prev_q), (0.25 * (rec_ant or 0.0) * 0.01), 500_000.0)
+        if ll_prev_q >= q_floor and ll_last_q >= 0:
+            last_q_yoy_pct = round(((ll_last_q / ll_prev_q) - 1.0) * 100.0, 1)
+        else:
+            last_q_yoy_pct = round(((ll_last_q - ll_prev_q) / q_floor) * 100.0, 1)
+        break
+
+    # --- Caminho B: Fallback Zero-Rede imediato (`TTM` vs último ano fechado `y0`) ---
+    if ll_curr is None or ll_ant is None:
+        ll_map = dre.get("lucro_liquido") if isinstance(dre.get("lucro_liquido"), dict) else {}
+        rec_map = dre.get("receita_liquida") if isinstance(dre.get("receita_liquida"), dict) else {}
+        eb_map = (dre.get("ebitda_saneado") or dre.get("ebitda")) if isinstance(dre.get("ebitda_saneado") or dre.get("ebitda"), dict) else {}
+        yr_keys = sorted([k for k in ll_map.keys() if str(k).isdigit()], reverse=True)
+        v_ttm = _safe_float(ll_map.get("ttm"))
+        if v_ttm is not None and yr_keys:
+            y0 = yr_keys[0]
+            v_y0 = _safe_float(ll_map.get(y0))
+            r_ttm = _safe_float(rec_map.get("ttm"))
+            r_y0 = _safe_float(rec_map.get(y0))
+            distinct_ttm = (
+                (v_y0 is not None and abs(v_ttm - v_y0) > 1.0)
+                or (r_ttm is not None and r_y0 is not None and abs(r_ttm - r_y0) > 1.0)
+            )
+            if v_y0 is not None and distinct_ttm:
+                ll_curr = v_ttm
+                ll_ant = v_y0
+                rec_ant = r_y0
+                eb_curr = _safe_float(eb_map.get("ttm"))
+                eb_ant = _safe_float(eb_map.get(y0))
+                period_label = "TTM vs %s" % y0
+            elif len(yr_keys) >= 2 and v_y0 is not None:
+                y1 = yr_keys[1]
+                v_y1 = _safe_float(ll_map.get(y1))
+                if v_y1 is not None:
+                    ll_curr = v_y0
+                    ll_ant = v_y1
+                    rec_ant = _safe_float(rec_map.get(y1))
+                    eb_curr = _safe_float(eb_map.get(y0))
+                    eb_ant = _safe_float(eb_map.get(y1))
+                    period_label = "%s vs %s" % (y0, y1)
+
+    if ll_curr is None or ll_ant is None:
+        return empty
+
+    # Piso de materialidade M_floor (protege contra ZeroDivisionError e base microscópica)
+    m_floor = max(
+        abs(ll_ant),
+        0.01 * max(0.0, rec_ant or 0.0),
+        0.005 * max(0.0, pl_atual or 0.0),
+        1_000_000.0,
+    )
+
+    ebitda_yoy_pct = None
+    if eb_curr is not None and eb_ant is not None:
+        eb_floor = max(abs(eb_ant), 0.01 * max(0.0, rec_ant or 0.0), 1_000_000.0)
+        if eb_ant >= eb_floor and eb_curr >= 0:
+            ebitda_yoy_pct = round(((eb_curr / eb_ant) - 1.0) * 100.0, 1)
+        else:
+            ebitda_yoy_pct = round(((eb_curr - eb_ant) / eb_floor) * 100.0, 1)
+
+    # Checagem auxiliar de salto de alavancagem DL/EBITDA
+    dl_eb_map = dre.get("dl_ebitda") if isinstance(dre.get("dl_ebitda"), dict) else {}
+    dl_eb_ttm = _safe_float(dl_eb_map.get("ttm"))
+    yr_dleb = sorted([k for k in dl_eb_map.keys() if str(k).isdigit()], reverse=True)
+    dl_eb_y0 = _safe_float(dl_eb_map.get(yr_dleb[0])) if yr_dleb else None
+    lev_spike = bool(
+        archetype not in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING")
+        and dl_eb_ttm is not None and dl_eb_y0 is not None
+        and dl_eb_ttm > 3.0 and (dl_eb_ttm - dl_eb_y0) > 1.0
+    )
+
+    # 1. Turnaround real (prejuízo/zero -> lucro relevante)
+    if ll_ant <= 0 and ll_curr > (0.25 * m_floor):
+        state = "TURNAROUND"
+        status = "FORTE"
+        yoy_pct = round(((ll_curr - ll_ant) / m_floor) * 100.0, 1)
+    # 2. Virou de lucro relevante para prejuízo
+    elif ll_ant > (0.25 * m_floor) and ll_curr < 0:
+        state = "VIRA_PREJUIZO"
+        status = "DETERIORANDO"
+        yoy_pct = round(((ll_curr - ll_ant) / m_floor) * 100.0, 1)
+    # 3. Ambos <= 0 (prejuízo -> prejuízo)
+    elif ll_ant <= 0 and ll_curr <= 0:
+        yoy_pct = round(((ll_curr - ll_ant) / m_floor) * 100.0, 1)
+        if (ll_curr - ll_ant) >= (0.20 * m_floor):
+            state = "REDUZ_PREJUIZO"
+            status = "ATENCAO"
+        else:
+            state = "APROFUNDA_PREJUIZO"
+            status = "DETERIORANDO"
+    # 4. Ambos > 0 (ou ll_curr == 0 c/ ll_ant > 0), mas base anterior muito baixa (< M_floor)
+    elif ll_ant < m_floor:
+        scaled = (ll_curr - ll_ant) / m_floor
+        yoy_pct = round(scaled * 100.0, 1)
+        state = "BASE_BAIXA"
+        if scaled < rules.PULSE_YOY_SEVERE_DROP or lev_spike:
+            status = "DETERIORANDO"
+        elif scaled < rules.PULSE_YOY_WARN_DROP:
+            status = "ATENCAO"
+        else:
+            status = "FORTE"
+    # 5. Ambos positivos sobre base material (ll_ant >= M_floor)
+    else:
+        delta = (ll_curr / ll_ant) - 1.0
+        yoy_pct = round(delta * 100.0, 1)
+        last_q_loss = (ll_last_q is not None and ll_last_q < (-0.10 * (m_floor / 3.0)))
+        if delta < rules.PULSE_YOY_SEVERE_DROP or last_q_loss or lev_spike:
+            state = "CONTRAINDO"
+            status = "DETERIORANDO"
+        elif delta < rules.PULSE_YOY_WARN_DROP or (last_q_yoy_pct is not None and last_q_yoy_pct < -20.0):
+            state = "DESACELERANDO"
+            status = "ATENCAO"
+        else:
+            state = "EXPANDINDO"
+            status = "FORTE"
+
+    return {
+        "status":               status,
+        "state":                state,
+        "period_label":         period_label,
+        "lucro_ytd_yoy_pct":    yoy_pct,
+        "ebitda_ytd_yoy_pct":   ebitda_yoy_pct,
+        "last_quarter_label":   last_q_label,
+        "last_quarter_yoy_pct": last_q_yoy_pct,
+    }
 
 
 def _latest_dict_val(pmap: Optional[dict], prefer_ttm: bool = True) -> Optional[float]:
@@ -564,28 +879,27 @@ def _calc_buffett_moat_score(
 
     if financials_hist:
         _dre = financials_hist.get("dre", {})
-        _ext_anos, _ext_mb_hist = _extract_dre_hist(_dre, "margem_bruta")
+        _ext_anos, _ext_mb_hist = _extract_dre_hist(_dre, "margem_bruta", include_ttm=True)
         if not _ext_anos:
-            _ext_anos, _ = _extract_dre_hist(_dre, "roe")
+            _ext_anos, _ = _extract_dre_hist(_dre, "roe", include_ttm=True)
             _ext_mb_hist = _align_hist_to_anos(_dre, "margem_bruta", _ext_anos)
         _ext_ml_hist = _align_hist_to_anos(_dre, "margem_liquida", _ext_anos)
         _ext_roe_hist = _align_hist_to_anos(_dre, "roe", _ext_anos)
-        _anos_disponiveis = len(_ext_anos)
-        if _anos_disponiveis >= 2:
-            _trend_source = "hist_%da" % _anos_disponiveis
-            if any(v is not None for v in _ext_mb_hist):
-                _mb_trend = _calc_tendencia(_ext_mb_hist)
-            if any(v is not None for v in _ext_roe_hist):
-                _roe_trend = _calc_tendencia(_ext_roe_hist)
+        _anos_disponiveis = sum(1 for a in _ext_anos if str(a).isdigit())
+        _mb_for_trend = _series_for_trend(_ext_anos, _ext_mb_hist)
+        _ml_for_trend = _series_for_trend(_ext_anos, _ext_ml_hist)
+        _roe_for_trend = _series_for_trend(_ext_anos, _ext_roe_hist)
+        if len(_roe_for_trend) >= 2:
+            _trend_source = "hist_%da%s" % (
+                _anos_disponiveis,
+                "+ttm" if (_ext_anos and _ext_anos[0] == "TTM") else "",
+            )
+            if any(v is not None for v in _mb_for_trend):
+                _mb_trend = _calc_tendencia(_mb_for_trend)
+            if any(v is not None for v in _roe_for_trend):
+                _roe_trend = _calc_tendencia(_roe_for_trend)
 
-        # Detector de spike de ML (resultado possivelmente não recorrente)
-        if len(_ext_ml_hist) >= 5 and _ext_ml_hist[0] is not None:
-            _prev_valid = [v for v in _ext_ml_hist[1:5] if v is not None and v > 0]
-            if len(_prev_valid) >= 3:
-                _ml_med_prev = float(statistics.median(_prev_valid))
-                _ml_ultimo = _ext_ml_hist[0]
-                if _ml_med_prev > 0 and (_ml_ultimo / _ml_med_prev) >= rules.RNR_SPIKE_Y0_MULT:
-                    _resultado_nao_recorrente = True
+        _resultado_nao_recorrente = _detect_resultado_nao_recorrente(_dre, archetype=archetype)
 
     if archetype not in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
         if _mb_trend == "CAINDO":
@@ -675,11 +989,11 @@ def _calc_buffett_moat_score(
         "sga_receita_trend":       tr.get("sga_receita_trend"),
         "ext_anos":                _ext_anos,
         "ext_margem_bruta_hist":   _ext_mb_hist,
-        "ext_margem_bruta_trend":  _calc_tendencia(_ext_mb_hist) if len(_ext_mb_hist) >= 2 else None,
+        "ext_margem_bruta_trend":  _calc_tendencia(_series_for_trend(_ext_anos, _ext_mb_hist)) if len(_series_for_trend(_ext_anos, _ext_mb_hist)) >= 2 else None,
         "ext_margem_liquida_hist": _ext_ml_hist,
-        "ext_margem_liquida_trend": _calc_tendencia(_ext_ml_hist) if len(_ext_ml_hist) >= 2 else None,
+        "ext_margem_liquida_trend": _calc_tendencia(_series_for_trend(_ext_anos, _ext_ml_hist)) if len(_series_for_trend(_ext_anos, _ext_ml_hist)) >= 2 else None,
         "ext_roe_hist":            _ext_roe_hist,
-        "ext_roe_trend":           _calc_tendencia(_ext_roe_hist) if len(_ext_roe_hist) >= 2 else None,
+        "ext_roe_trend":           _calc_tendencia(_series_for_trend(_ext_anos, _ext_roe_hist)) if len(_series_for_trend(_ext_anos, _ext_roe_hist)) >= 2 else None,
         "resultado_nao_recorrente": _resultado_nao_recorrente,
     }
 
@@ -702,8 +1016,9 @@ def _calc_piotroski(
     history: dict,
     archetype: str = "COMPOUNDERS_GERAL",
     financials_hist: Optional[dict] = None,
+    current_year: Optional[dict] = None,
 ) -> dict:
-    """Piotroski F-Score adaptado (9 pontos) por arquétipo setorial (Seção 3.2)."""
+    """Piotroski F-Score adaptado (9 pontos) por arquétipo setorial e sensível a TTM/YTD."""
     net_income_per_year = history.get("net_income_per_year", {})
     years_sorted = sorted(net_income_per_year.keys())
 
@@ -723,14 +1038,25 @@ def _calc_piotroski(
     cagr_l = indicators.get("cagr_lucro")
 
     dre = (financials_hist or {}).get("dre") or {}
+    ll_ttm = _safe_float((dre.get("lucro_liquido") or {}).get("ttm")) if isinstance(dre.get("lucro_liquido"), dict) else None
+    cy_status = (current_year or {}).get("status")
+    cy_yoy = _safe_float((current_year or {}).get("lucro_ytd_yoy_pct"))
 
-    # --- Profitabilidade (P1, P2, P3) ---
-    p1 = bool(latest_income is not None and latest_income > 0)
+    # --- Profitabilidade (P1, P2, P3) usando TTM/YTD quando disponível ---
+    if ll_ttm is not None:
+        p1 = bool(ll_ttm > 0)
+    else:
+        p1 = bool(latest_income is not None and latest_income > 0)
+
     if archetype in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
         p2 = bool(roe is not None and roe > 0)
     else:
         p2 = bool(m_ebit is not None and m_ebit > 0)
-    p3 = bool(latest_income is not None and prior_income is not None and latest_income > prior_income)
+
+    if cy_status in ("FORTE", "DETERIORANDO", "ATENCAO") and cy_yoy is not None:
+        p3 = bool(cy_yoy > 0.0 and cy_status != "DETERIORANDO")
+    else:
+        p3 = bool(latest_income is not None and prior_income is not None and latest_income > prior_income)
 
     # --- Alavancagem / Liquidez (P4, P5, P6) ---
     if archetype == "FIN_BANCOS_SEG":
@@ -905,6 +1231,11 @@ def refresh_live_valuation_metrics(
     p_now_p_min = round(p_live / price_min, 4) if (price_min and price_min > 0) else None
     gain_pct = round(((target_6 - p_live) / p_live) * 100.0, 2) if target_6 else None
     zone = _calc_zone(p_live, target_6 or 0.0, target_8 or 0.0, target_5 or 0.0)
+    cy_status = ((out.get("current_year") or {}).get("status"))
+    veto_ano = False
+    if cy_status == "DETERIORANDO" and zone == "COMPRA_FORTE":
+        zone = "MONITORAR"
+        veto_ano = True
 
     out["dy_real"] = dy_real
     if dy_12m is not None:
@@ -912,6 +1243,7 @@ def refresh_live_valuation_metrics(
     out["p_now_p_min"] = p_now_p_min
     out["gain_pct_to_target"] = gain_pct
     out["zone"] = zone
+    out["veto_ano_corrente"] = veto_ano
 
     archetype = out.get("archetype") or "COMPOUNDERS_GERAL"
     inds = out.get("indicators") or {}
@@ -1128,6 +1460,10 @@ def calculate(
     div_growing = bool(history.get("dividend_growing", False))
     accumulation_score = _safe_float(history.get("accumulation_score"))
 
+    # --- Pulso do Ano Corrente (TTM / Trimestral Sign-Safe) ---
+    current_year = calc_current_year_pulse(financials_hist, history=history, archetype=archetype)
+    cy_status = current_year.get("status")
+
     # --- Piotroski & Buffett Moat adaptados por arquétipo ---
     _indicators_raw = {
         "dl_pl":             dl_pl,
@@ -1145,7 +1481,13 @@ def calculate(
         "cagr_receita":      cagr_r,
         "cagr_lucro":        cagr_l,
     }
-    piotroski = _calc_piotroski(_indicators_raw, history, archetype=archetype, financials_hist=financials_hist)
+    piotroski = _calc_piotroski(
+        _indicators_raw,
+        history,
+        archetype=archetype,
+        financials_hist=financials_hist,
+        current_year=current_year,
+    )
     buffett_moat = _calc_buffett_moat_score(_indicators_raw, history, financials_hist=financials_hist, archetype=archetype)
 
     rnr_flag = bool(((buffett_moat.get("trends_values") or {}).get("resultado_nao_recorrente")))
@@ -1173,7 +1515,7 @@ def calculate(
         fcf_lucro_ratio=_fcf_lucro,
         dl_ebitda_real=dl_ebitda_real,
         resultado_nao_recorrente=rnr_flag,
-        current_year_status=None,
+        current_year_status=cy_status,
         n_eq=bridge["n_eq"],
         phi_ctrl=bridge["phi_ctrl"],
         macro_ctx=macro,
@@ -1316,6 +1658,10 @@ def calculate(
         price_target_8 or 0.0,
         price_target_5 or 0.0,
     ) if has_price else "SEM_PRECO"
+    veto_ano_corrente = False
+    if cy_status == "DETERIORANDO" and zone == "COMPRA_FORTE":
+        zone = "MONITORAR"
+        veto_ano_corrente = True
 
     result = {
         "archetype":            archetype,
@@ -1342,6 +1688,8 @@ def calculate(
         "rank":                 rank,
         "rank_max":             rank_max,
         "zone":                 zone,
+        "veto_ano_corrente":    veto_ano_corrente,
+        "current_year":         current_year,
         "weighted_score":       weighted_score,
         "piotroski":            piotroski,
         "buffett_moat":         buffett_moat,
@@ -1453,6 +1801,10 @@ def update_all(tickers: Optional[list] = None) -> dict:
                 "avg_dividends_5y":        entry["avg_dividends_5y"],
                 "dividend_sustainable":    entry["dividend_sustainable"],
                 "intrinsic_value":         (entry.get("dcf") or {}).get("intrinsic_value"),
+                "current_year_status":     (entry.get("current_year") or {}).get("status"),
+                "current_year_label":      (entry.get("current_year") or {}).get("period_label"),
+                "current_year_yoy_pct":    (entry.get("current_year") or {}).get("lucro_ytd_yoy_pct"),
+                "veto_ano_corrente":       entry.get("veto_ano_corrente", False),
                 "payout":                  entry["payout"],
                 "sector":                  entry["indicators"]["sector"],
                 "segmento":                entry["indicators"]["segmento"],

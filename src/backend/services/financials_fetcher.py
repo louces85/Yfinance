@@ -17,10 +17,11 @@ Uso:
 """
 
 import math
+import re
 import sys
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
 import httpx
@@ -29,8 +30,11 @@ import yfinance
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from repositories import stock_repository as repo
+from config import rules
 from config.rules import FINANCIALS_UPDATE_INTERVAL_DAYS, FINANCIALS_YEARS
 from services import fx_sanitizer
+
+_SI_QUARTERLY_CB_UNTIL = 0.0  # circuit breaker (timestamp epoch) p/ grade trimestral SI
 
 _SI_HEADERS = {
     "accept": "*/*",
@@ -593,13 +597,460 @@ def update_all(tickers: Optional[List[str]] = None, force: bool = False) -> dict
     return results
 
 
-if __name__ == "__main__":
-    flags   = [a for a in sys.argv[1:] if a.startswith("--")]
-    args    = [a for a in sys.argv[1:] if not a.startswith("--")]
-    force   = "--force" in flags
-    do_update = "--update" in flags
+# ---------------------------------------------------------------------------
+# Etapa 4 — Coleta Trimestral Híbrida (`1T..4T`) + Fila Suave Sincronizada CVM
+# ---------------------------------------------------------------------------
 
-    if do_update:
+def _normalize_calendar_quarter_label(dt_or_str) -> Optional[str]:
+    """Normaliza datas ou cabeçalhos ('3T2026', '3T/2026', '2026-06-30', Timestamp)
+    para o rótulo canônico de trimestre civil `'NTYYYY'` (ex.: `'2T2026'`).
+    Alinha empresas de safra deslocada (ex.: SMTO3/RAIZ4) pelo trimestre civil real."""
+    if dt_or_str is None:
+        return None
+    if hasattr(dt_or_str, "year") and hasattr(dt_or_str, "month"):
+        q = ((int(dt_or_str.month) - 1) // 3) + 1
+        return "%dT%04d" % (q, int(dt_or_str.year))
+
+    s = str(dt_or_str).strip().upper()
+    if not s:
+        return None
+
+    # Ex.: "3T2026", "3T/2026", "3Q2026", "3º TRI 2026", "3TRI26"
+    m_qt = re.match(r"^([1-4])\s*(?:º\s*)?(?:T|TRI|Q)\s*[/\-]?\s*(\d{2,4})$", s)
+    if m_qt:
+        q = int(m_qt.group(1))
+        yr = int(m_qt.group(2))
+        if yr < 100:
+            yr += 2000
+        return "%dT%04d" % (q, yr)
+
+    # Ex.: "2026Q3" ou "2026-T3"
+    m_yq = re.match(r"^(\d{4})\s*[/\-]?\s*(?:T|Q)\s*([1-4])$", s)
+    if m_yq:
+        return "%dT%04d" % (int(m_yq.group(2)), int(m_yq.group(1)))
+
+    # Ex.: ISO date "2026-06-30" ou "30/06/2026"
+    m_iso = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
+    if m_iso:
+        yr = int(m_iso.group(1))
+        mo = int(m_iso.group(2))
+        if 1 <= mo <= 12:
+            return "%dT%04d" % (((mo - 1) // 3) + 1, yr)
+
+    m_br = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", s)
+    if m_br:
+        mo = int(m_br.group(2))
+        yr = int(m_br.group(3))
+        if 1 <= mo <= 12:
+            return "%dT%04d" % (((mo - 1) // 3) + 1, yr)
+
+    return None
+
+
+def _quarter_sort_key(q_lbl: str) -> Tuple[int, int]:
+    m = re.match(r"^([1-4])T(\d{4})$", str(q_lbl or ""))
+    if not m:
+        return (0, 0)
+    return (int(m.group(2)), int(m.group(1)))
+
+
+def _extract_yf_row_by_quarter(df, candidates: List[str], fx_rate: float = 1.0) -> Dict[str, Optional[float]]:
+    if df is None or getattr(df, "empty", True):
+        return {}
+    row_name = next((c for c in candidates if c in df.index), None)
+    if not row_name:
+        return {}
+    out: Dict[str, Optional[float]] = {}
+    for i, col in enumerate(df.columns):
+        qlbl = _normalize_calendar_quarter_label(col)
+        if not qlbl:
+            continue
+        try:
+            v = float(df.loc[row_name].iloc[i])
+            if math.isnan(v) or math.isinf(v):
+                continue
+            # Se houver duas datas no mesmo trimestre civil, mantém a mais recente (primeira coluna do yfinance)
+            if qlbl not in out:
+                out[qlbl] = round(v * fx_rate, 2)
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def _infer_quarterly_fx_rate(ticker: str, existing_entry: Optional[dict], q_inc) -> float:
+    """Determina fator cambial USD->BRL para trimestrais de emissores em moeda estrangeira."""
+    if existing_entry and existing_entry.get("_fx_converted"):
+        rates = existing_entry.get("fx_rates_used") or {}
+        num_rates = [float(v) for k, v in rates.items() if str(k).isdigit() and v]
+        if num_rates:
+            return float(num_rates[0])
+        return rules.FX_DEFAULT_USD_BRL
+
+    # Checagem leve comparando soma de 4 trimestres de receita YF contra receita TTM/anual em BRL
+    if existing_entry and q_inc is not None and not getattr(q_inc, "empty", True):
+        dre_si = existing_entry.get("dre") or {}
+        rec_si_map = dre_si.get("receita_liquida") or {}
+        rec_si = rec_si_map.get("ttm")
+        if rec_si is None:
+            yrs = sorted([k for k in rec_si_map.keys() if str(k).isdigit()], reverse=True)
+            rec_si = rec_si_map.get(yrs[0]) if yrs else None
+        q_rev = _extract_yf_row_by_quarter(q_inc, ["Total Revenue", "Operating Revenue"], fx_rate=1.0)
+        q_vals = [v for v in list(q_rev.values())[:4] if v and v > 0]
+        if rec_si and rec_si > 0 and len(q_vals) == 4:
+            sum_4q = sum(q_vals)
+            if sum_4q > 0:
+                ratio = float(rec_si) / float(sum_4q)
+                if rules.FX_DETECT_RATIO_MIN <= ratio <= rules.FX_DETECT_RATIO_MAX:
+                    return round(ratio, 4)
+    return 1.0
+
+
+def _fetch_quarterly_yf(ticker: str, existing_entry: Optional[dict] = None) -> dict:
+    """Coleta rápida dos últimos 4–5 trimestres fechados via yfinance (em BRL)."""
+    try:
+        yft = yfinance.Ticker("%s.SA" % ticker.upper())
+        q_inc = getattr(yft, "quarterly_income_stmt", None)
+        q_bal = getattr(yft, "quarterly_balance_sheet", None)
+        q_cf = getattr(yft, "quarterly_cashflow", None)
+    except Exception:
+        return {}
+
+    fx_rate = _infer_quarterly_fx_rate(ticker, existing_entry, q_inc)
+
+    rec = _extract_yf_row_by_quarter(q_inc, ["Total Revenue", "Operating Revenue"], fx_rate)
+    ebit = _extract_yf_row_by_quarter(q_inc, ["EBIT", "Operating Income"], fx_rate)
+    ebitda = _extract_yf_row_by_quarter(q_inc, ["EBITDA", "Normalized EBITDA"], fx_rate)
+    ll = _extract_yf_row_by_quarter(
+        q_inc,
+        ["Net Income", "Net Income Common Stockholders", "Net Income Including Noncontrolling Interests"],
+        fx_rate,
+    )
+
+    ml: Dict[str, Optional[float]] = {}
+    for qk, ll_v in ll.items():
+        rc_v = rec.get(qk)
+        if ll_v is not None and rc_v is not None and rc_v > 0:
+            ml[qk] = round((ll_v / rc_v) * 100.0, 2)
+
+    pl = _extract_yf_row_by_quarter(
+        q_bal,
+        ["Stockholders Equity", "Common Stock Equity", "Total Equity Gross Minority Interest"],
+        fx_rate,
+    )
+    net_debt = _extract_yf_row_by_quarter(q_bal, ["Net Debt"], fx_rate)
+    tot_debt = _extract_yf_row_by_quarter(q_bal, ["Total Debt"], fx_rate)
+    cash_eq = _extract_yf_row_by_quarter(
+        q_bal,
+        ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"],
+        fx_rate,
+    )
+    for qk, td_v in tot_debt.items():
+        if qk not in net_debt and td_v is not None:
+            ce_v = cash_eq.get(qk) or 0.0
+            net_debt[qk] = round(td_v - ce_v, 2)
+
+    fco = _extract_yf_row_by_quarter(q_cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"], fx_rate)
+    capex = _extract_yf_row_by_quarter(q_cf, ["Capital Expenditure"], fx_rate)
+    fcf: Dict[str, Optional[float]] = {}
+    for qk, fco_v in fco.items():
+        cap_v = capex.get(qk)
+        if fco_v is not None and cap_v is not None:
+            fcf[qk] = round(fco_v - abs(cap_v), 2)
+
+    all_qs = set(rec.keys()) | set(ll.keys()) | set(ebit.keys()) | set(pl.keys()) | set(fco.keys())
+    if not all_qs:
+        return {}
+
+    quarters = sorted(all_qs, key=_quarter_sort_key, reverse=True)
+    return {
+        "_source":      "yfinance",
+        "fx_rate_used": fx_rate if fx_rate != 1.0 else None,
+        "last_quarter": quarters[0],
+        "quarters":     quarters,
+        "dre": {
+            "receita_liquida": rec,
+            "ebit":            ebit,
+            "ebitda":          ebitda,
+            "lucro_liquido":   ll,
+            "margem_liquida":  ml,
+        },
+        "balanco": {
+            "patrimonio_liquido": pl,
+            "divida_liquida":     net_debt,
+        },
+        "fluxo_caixa": {
+            "fco":   fco,
+            "capex": capex,
+            "fcf":   fcf,
+        },
+    }
+
+
+def _fetch_quarterly_si(ticker: str) -> dict:
+    """Complemento trimestral histórico via StatusInvest (`getdre?type=2`, até 8-12 trimestres)
+    protegido por circuit-breaker de 1h em caso de HTTP 403/429 ou mudança de layout."""
+    global _SI_QUARTERLY_CB_UNTIL
+    if time.time() < _SI_QUARTERLY_CB_UNTIL:
+        return {}
+
+    current_year = datetime.now().year
+    url = "https://statusinvest.com.br/acao/getdre"
+    params = {
+        "code":       ticker.lower(),
+        "type":       2,
+        "futureData": "false",
+        "range.min":  current_year - 3,
+        "range.max":  current_year,
+    }
+    headers = dict(_SI_HEADERS)
+    headers["referer"] = "https://statusinvest.com.br/acoes/%s" % ticker.lower()
+
+    try:
+        timeout = httpx.Timeout(6.0, read=12.0)
+        with httpx.Client(headers=headers, timeout=timeout, follow_redirects=True) as client:
+            resp = client.get(url, params=params)
+        if resp.status_code in (403, 429, 503):
+            _SI_QUARTERLY_CB_UNTIL = time.time() + 3600.0
+            return {}
+        if resp.status_code != 200:
+            return {}
+        payload = resp.json()
+        if not payload.get("success"):
+            return {}
+        grid = (payload.get("data") or {}).get("grid") or []
+        header = next((r for r in grid if r.get("isHeader")), None)
+        if not header:
+            return {}
+
+        q_col_map: Dict[str, int] = {}
+        for idx, col in enumerate(header.get("columns", [])):
+            if col.get("name") == "DATA":
+                qlbl = _normalize_calendar_quarter_label(col.get("value", ""))
+                if qlbl and qlbl not in q_col_map:
+                    q_col_map[qlbl] = idx
+
+        if not q_col_map:
+            return {}
+
+        raw_rows: Dict[str, Dict[str, Optional[float]]] = {}
+        for item in grid:
+            if item.get("isHeader"):
+                continue
+            cols = item.get("columns", [])
+            if not cols:
+                continue
+            ind_name = (cols[0].get("value") or "").strip()
+            if not ind_name:
+                continue
+            q_dict: Dict[str, Optional[float]] = {}
+            for qlbl, cidx in q_col_map.items():
+                if cidx < len(cols):
+                    q_dict[qlbl] = parse_statusinvest_value(cols[cidx].get("value", ""))
+            raw_rows[ind_name] = q_dict
+
+        mapped_dre = _map_fields(raw_rows, _DRE_FIELD_MAP)
+        if not mapped_dre:
+            return {}
+        quarters = sorted(q_col_map.keys(), key=_quarter_sort_key, reverse=True)
+        return {
+            "_source":      "statusinvest",
+            "last_quarter": quarters[0],
+            "quarters":     quarters,
+            "dre": {
+                "receita_liquida": mapped_dre.get("receita_liquida", {}),
+                "ebit":            mapped_dre.get("ebit", {}),
+                "ebitda":          mapped_dre.get("ebitda", {}),
+                "lucro_liquido":   mapped_dre.get("lucro_liquido", {}),
+                "margem_liquida":  mapped_dre.get("margem_liquida", {}),
+            },
+            "balanco": {
+                "divida_liquida": mapped_dre.get("divida_liquida", {}),
+            },
+            "fluxo_caixa": {},
+        }
+    except Exception:
+        return {}
+
+
+def fetch_quarters(ticker: str, use_si_complement: bool = True) -> Optional[dict]:
+    """Combina coleta trimestral primária (`yfinance`) com complemento histórico (`StatusInvest`)."""
+    t_up = ticker.upper()
+    existing = repo.get_financials(t_up)
+    yf_q = _fetch_quarterly_yf(t_up, existing_entry=existing)
+    si_q = {}
+    if use_si_complement:
+        si_q = _fetch_quarterly_si(t_up)
+        if si_q:
+            time.sleep(_SI_DELAY)
+
+    if not yf_q and not si_q:
+        return None
+
+    # Mescla priorizando StatusInvest em DRE BRL auditada quando disponível e yfinance em Balanço/FCO/recentes
+    merged_dre: Dict[str, Dict[str, Optional[float]]] = {}
+    for m_key in ("receita_liquida", "ebit", "ebitda", "lucro_liquido", "margem_liquida"):
+        d_yf = (yf_q.get("dre") or {}).get(m_key) or {}
+        d_si = (si_q.get("dre") or {}).get(m_key) or {}
+        comb = dict(d_si)
+        for qk, qv in d_yf.items():
+            if comb.get(qk) is None and qv is not None:
+                comb[qk] = qv
+        if comb:
+            merged_dre[m_key] = comb
+
+    merged_bal: Dict[str, Dict[str, Optional[float]]] = {}
+    for m_key in ("patrimonio_liquido", "divida_liquida"):
+        b_yf = (yf_q.get("balanco") or {}).get(m_key) or {}
+        b_si = (si_q.get("balanco") or {}).get(m_key) or {}
+        comb = dict(b_si)
+        for qk, qv in b_yf.items():
+            if comb.get(qk) is None and qv is not None:
+                comb[qk] = qv
+        if comb:
+            merged_bal[m_key] = comb
+
+    merged_cf = (yf_q.get("fluxo_caixa") or {}).copy()
+
+    all_qs = set(yf_q.get("quarters") or []) | set(si_q.get("quarters") or [])
+    quarters = sorted(all_qs, key=_quarter_sort_key, reverse=True)
+    if not quarters:
+        return None
+
+    src = "yfinance+statusinvest" if (yf_q and si_q) else (yf_q.get("_source") or si_q.get("_source") or "yfinance")
+    return {
+        "_source":      src,
+        "last_updated": datetime.now().isoformat(),
+        "last_quarter": quarters[0],
+        "quarters":     quarters,
+        "dre":          merged_dre,
+        "balanco":      merged_bal,
+        "fluxo_caixa":  merged_cf,
+    }
+
+
+def _latest_cvm_window_date(today: Optional[date] = None) -> date:
+    """Retorna a última data-marco oficial de entrega de DFP/ITR na CVM:
+      - 01/abr (DFP 4T ano anterior)
+      - 16/mai (ITR 1T)
+      - 16/ago (ITR 2T)
+      - 16/nov (ITR 3T)
+    """
+    d = today or datetime.now().date()
+    windows = [
+        date(d.year - 1, 11, 16),
+        date(d.year, 4, 1),
+        date(d.year, 5, 16),
+        date(d.year, 8, 16),
+        date(d.year, 11, 16),
+    ]
+    passed = [w for w in windows if w <= d]
+    return max(passed) if passed else date(d.year - 1, 11, 16)
+
+
+def get_quarterly_queue(limit: int = rules.QUARTERLY_QUEUE_BATCH_DAY) -> List[str]:
+    """Seleciona até `limit` (12) ativos prioritários do universo ativo (Screening +
+    Carteira + Favoritos + Radar) para atualização trimestral suave."""
+    active = []
+    seen = set()
+
+    def _add_many(items):
+        for t in items:
+            tu = (t or "").strip().upper()
+            if tu and tu not in seen and repo.is_ticker_valid(tu):
+                seen.add(tu)
+                active.append(tu)
+
+    _add_many([m.get("ticker") for m in repo.get_monitoring_stocks()])
+    try:
+        from services import portfolio_service
+        _add_many(portfolio_service.load_tickers())
+    except Exception:
+        pass
+    _add_many((repo.get_favoritos() or {}).get("tickers") or [])
+    _add_many([r.get("ticker") for r in ((repo.get_radar() or {}).get("items") or []) if isinstance(r, dict)])
+
+    all_fin = repo.get_all_financials()
+    cvm_cutoff = _latest_cvm_window_date()
+    missing_tri: List[str] = []
+    stale_tri: List[Tuple[str, str]] = []
+
+    for t in active:
+        entry = all_fin.get(t) or {}
+        tri = entry.get("trimestral")
+        if not isinstance(tri, dict) or not tri.get("quarters"):
+            missing_tri.append(t)
+            continue
+        lu_str = tri.get("last_updated") or entry.get("last_updated") or ""
+        try:
+            lu_dt = datetime.fromisoformat(lu_str)
+            if lu_dt.date() < cvm_cutoff or (datetime.now() - lu_dt) > timedelta(days=21):
+                stale_tri.append((lu_str, t))
+        except ValueError:
+            stale_tri.append(("", t))
+
+    stale_tri.sort(key=lambda x: x[0])
+    ordered = missing_tri + [t for _, t in stale_tri]
+    return ordered[: max(1, int(limit))]
+
+
+def update_quarters(
+    tickers: Optional[List[str]] = None,
+    force: bool = False,
+    limit: int = rules.QUARTERLY_QUEUE_BATCH_DAY,
+) -> dict:
+    """Executa coleta trimestral para `tickers` (ou fila automática `get_quarterly_queue`)
+    e persiste em lote via `repo.save_financials_batch` (Smart Merge)."""
+    targets = [t.upper() for t in tickers] if tickers else get_quarterly_queue(limit=limit)
+    if not targets:
+        print("Fila trimestral em dia — nenhum ticker pendente.")
+        return {}
+
+    results: dict = {}
+    batch_to_save: dict = {}
+    total = len(targets)
+
+    for i, t_up in enumerate(targets, 1):
+        if not force:
+            existing = repo.get_financials(t_up) or {}
+            tri_old = existing.get("trimestral") or {}
+            lu = tri_old.get("last_updated")
+            if lu and tri_old.get("quarters"):
+                try:
+                    if (datetime.now() - datetime.fromisoformat(lu)) < timedelta(days=7):
+                        results[t_up] = tri_old
+                        print("[%4d/%d] %-10s SKIP trimestral recente (%s)" % (i, total, t_up, tri_old.get("last_quarter")))
+                        continue
+                except ValueError:
+                    pass
+
+        tri = fetch_quarters(t_up)
+        results[t_up] = tri
+        if tri:
+            batch_to_save[t_up] = {"trimestral": tri}
+            print(
+                "[%4d/%d] %-10s trimestres=%2d  ultimo=%-7s  fonte=%s"
+                % (i, total, t_up, len(tri.get("quarters", [])), tri.get("last_quarter"), tri.get("_source"))
+            )
+        else:
+            print("[%4d/%d] %-10s sem dados trimestrais" % (i, total, t_up))
+
+    if batch_to_save:
+        repo.save_financials_batch(batch_to_save, allow_shrink=False)
+
+    return results
+
+
+if __name__ == "__main__":
+    flags     = [a for a in sys.argv[1:] if a.startswith("--")]
+    args      = [a for a in sys.argv[1:] if not a.startswith("--")]
+    force     = "--force" in flags
+    do_update = "--update" in flags
+    do_quarts = "--quarters" in flags
+
+    if do_quarts:
+        tickers_arg = [t.upper() for t in args] if args else None
+        update_quarters(tickers=tickers_arg, force=force)
+    elif do_update:
         current_year = datetime.now().year
         stale = get_stale_tickers(min_gap=2)
         if not stale:
