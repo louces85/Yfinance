@@ -144,14 +144,21 @@ def valuation(ticker):
         entry = valuation_calculator.calculate(t, force=True)
         if entry is None:
             return jsonify({"error": "not found"}), 404
+    live_price = repo.get_price(t) or entry.get("price_now")
+    all_vals = repo.get_all_valuations()
+    arq_medians = decision_service.compute_archetype_medians(all_vals)
+    entry = valuation_calculator.refresh_live_valuation_metrics(
+        entry, live_price, archetype_medians=arq_medians
+    )
     ind = repo.get_indicators_by_ticker(t) or {}
-    entry = dict(entry)
     entry["companyname"] = ind.get("companyname", "")
-    # Computa DCF on-the-fly se ausente no cache (retrocompatibilidade)
+    hist_entry = repo.get_history(t) or {}
+    rank_in = decision_service.build_unified_rank_input(entry, history=hist_entry)
+    entry["unified_rank"] = decision_service._calc_unified_rank(rank_in)
     if entry.get("dcf") is None:
-        _moat  = entry.get("buffett_moat") or {}
-        _cf    = _moat.get("cashflow_values") or {}
-        _inds  = entry.get("indicators") or {}
+        _moat = entry.get("buffett_moat") or {}
+        _cf = _moat.get("cashflow_values") or {}
+        _inds = entry.get("indicators") or {}
         entry["dcf"] = valuation_calculator._calc_dcf(
             entry.get("price_now"),
             _inds.get("p_l"),

@@ -71,10 +71,12 @@ O que mais importa para Barsi:
 
 **Filosofia central:** Ações são pedaços de um negócio. O preço justo é determinado pela renda que o negócio gera. Se o dividendo é consistente, o preço justo pode ser calculado matematicamente.
 
-**Fórmula do Preço Justo (Bazin):**
+**Fórmula do Preço Justo (Bazin Sustentável em Moeda Real):**
 ```
-Preço Justo = Média de Dividendos (últimos 5 anos, ponderado) / 0.06
+D_sust      = min(Média/Mediana Real IPCA truncada 1,40×, Teto de Capacidade Setorial)
+Preço Justo = D_sust / 0.06
 ```
+> Além do Alvo Bazin Sustentável, cada ativo possui uma **Banda de Preço Justo (`Piso | Base | Teto`)** calculada por 5 motores setoriais em moeda real constante (`Residual Income`, `DDM/FCFE`, `DDM Reg + EV/EBITDA`, `NOPAT Meio-Ciclo 7a` e `DCF Clean-Surplus`), Reverse DCF monótono e Índice de Convergência (`0/3` a `3/3`).
 
 **6 Critérios de Bazin:**
 

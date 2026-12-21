@@ -6,14 +6,24 @@
 
 ## 7. Cálculos e Métricas Detalhadas
 
-### 7.1 Alvo Bazin e Zonas de Preço (Sinal)
+### 7.1 Alvo Bazin Sustentável, 5 Arquétipos Setoriais e Banda de Preço Justo Real
 
-**Fórmula central de Bazin:**
+**Fórmula central do Bazin Sustentável (`valuation_engines.calc_bazin_sustainable`):**
 ```
-Alvo 6% = avg_dividends_5y / 0.06   → zona COMPRA
-Alvo 8% = avg_dividends_5y / 0.08   → zona COMPRA_FORTE
-Alvo 5% = avg_dividends_5y / 0.05   → zona MONITORAR
+Alvo 6% = dividend_sustainable / 0.06   → zona COMPRA
+Alvo 8% = dividend_sustainable / 0.08   → zona COMPRA_FORTE
+Alvo 5% = dividend_sustainable / 0.05   → zona MONITORAR
 ```
+- **Moeda Real + Corte de Reservas:** os dividendos dos últimos 5 anos são corrigidos pelo IPCA até hoje e picos extraordinários acima de `1,40 × mediana_5a` são truncados.
+- **Guarda de Deterioração Presente (`BBAS3`):** quando `ROE_ttm < 0,80 × ROE_med_4a` ou `LPA_rec < 0,80 × LPA_ciclo_real`, a capacidade de pagamento trava no lucro presente (`LPA_rec`) em vez da média passada.
+- **5 Arquétipos Setoriais (`classify_sector_archetype`) e Motores Invariantes a Preço (`Piso | Base | Teto`):**
+  1. `FIN_BANCOS_SEG`: *Residual Income* 2 estágios real sobre `VPA_econ` (scores adaptados com `ROA` e `PL/Ativo`).
+  2. `FIN_FEE_HOLDING`: *DDM / FCFE Clean-Surplus* 2 estágios real (seguradoras leves, bolsa e holdings MEP).
+  3. `UTILITIES_CONCESSOES`: blend `50% DDM Regulatório + 50% EV/EBITDA Econômico Justo` sobre `ebitda_saneado` (limiar `DL/EBITDA <= 4,0x`, `payout <= 95%`).
+  4. `CICLICAS_COMMODITIES`: *NOPAT de Meio de Ciclo* (7 anos IPCA) com guarda contra-cíclica de pico.
+  5. `COMPOUNDERS_GERAL`: *DCF Clean-Surplus* 2 estágios com separação de CapEx de manutenção vs expansão.
+- **Ponte `EV → Controlador → Ação/Unit`:** `N_eq` fundamental imune a spread `ON/PN` e paritária em Units (`KLBN11 = 5× KLBN4`), ajuste estatutário `k_charter` (`TFCO4`) e fração controladora $\phi_{\text{ctrl}}$ (`GOAU4`).
+- **Reverse DCF Monótono (`[-30%, +40%]`) e Convergência (`0/3` a `3/3`):** resolvem o crescimento real implícito na cotação atual e contam os 3 pilares (`Renda Sustentável`, `Intrínseco + Reverse DCF`, `Múltiplo Relativo Pós-IR`).
 
 **Cálculo da média ponderada de dividendos (5 anos):**
 ```python

@@ -18,20 +18,20 @@ from repositories import stock_repository as repo
 from services.price_service import PriceService
 from services import valuation_calculator
 from services import dividend_service
-from services.decision_service import _calc_unified_rank, _calc_zone, _safe_float
+from services.decision_service import (
+    _calc_unified_rank,
+    _calc_zone,
+    _safe_float,
+    build_unified_rank_input,
+)
 
 
 def _refresh_price_derived(val: dict, price_now: Optional[float]) -> dict:
     """
     Recalcula com o preço corrente os campos que o valuations.json congela.
 
-    O valuations.json é um retrato do dia da apuração; o preço exibido na carteira
-    vem do price_service (atualizado a cada 30 min). Sem este recálculo a coluna
-    Sinal mostra a zona da apuração ao lado do preço de hoje — e diverge do
-    screening e do modal, que leem o decision_stocks.json (regerado a cada ciclo).
-
-    Usa as mesmas funções e fórmulas do decision_service para garantir paridade.
-    Sem preço corrente, devolve o snapshot como está.
+    Usa `dividend_sustainable` quando disponível e faz fallback automático para
+    `avg_dividends_5y` em snapshots legados (preservando 100% dos testes existentes).
     """
     if not price_now or price_now <= 0:
         return {
@@ -45,11 +45,15 @@ def _refresh_price_derived(val: dict, price_now: Optional[float]) -> dict:
     target_8  = _safe_float(val.get("price_target_8pct"))
     target_5  = _safe_float(val.get("price_target_5pct"))
     price_min = _safe_float(val.get("price_min_6m"))
-    avg_div   = _safe_float(val.get("avg_dividends_5y"), 0)
+    div_ref   = (
+        _safe_float(val.get("dividend_sustainable"))
+        if val.get("dividend_sustainable") is not None
+        else _safe_float(val.get("avg_dividends_5y"), 0)
+    )
 
     return {
         "zone":        _calc_zone(price_now, target_6 or 0, target_8 or 0, target_5 or 0),
-        "dy_real":     round((avg_div / price_now) * 100, 2) if avg_div and avg_div > 0 else None,
+        "dy_real":     round((div_ref / price_now) * 100, 2) if div_ref and div_ref > 0 else None,
         "p_now_p_min": round(price_now / price_min, 4) if price_min and price_min > 0 else None,
         "gain_pct":    round(((target_6 - price_now) / price_now) * 100, 2) if target_6 else None,
     }
@@ -244,96 +248,94 @@ def load() -> dict:
 
         if val is not None:
             avg_div    = val.get("avg_dividends_5y")
-            dy_on_cost = ((avg_div / preco_medio) * 100) if (avg_div and preco_medio) else None
-            # Zona/DY/upside do valuations.json são do dia da apuração — recalcula
-            # com o preço da linha para bater com o screening e o modal
-            live = _refresh_price_derived(val, preco_atual)
+            div_sust   = val.get("dividend_sustainable")
+            div_ref_pm = div_sust if div_sust is not None else avg_div
+            dy_on_cost = ((div_ref_pm / preco_medio) * 100) if (div_ref_pm and preco_medio) else None
+            live_val   = valuation_calculator.refresh_live_valuation_metrics(val, preco_atual)
+            live       = _refresh_price_derived(val, preco_atual)
             position = {
-                "ticker":            ticker,
-                "qtd":               qtd,
-                "preco_medio":       round(preco_medio, 2),
-                "preco_atual":       round(preco_atual, 2)   if preco_atual  is not None else None,
-                "total_investido":   round(total_inv, 2),
-                "valor_atual":       round(valor_atual, 2),
-                "retorno":           round(retorno_rs, 2),
-                "retorno_pct":       round(retorno_pct, 2)   if retorno_pct  is not None else None,
-                "dy_on_cost":        round(dy_on_cost, 2)    if dy_on_cost   is not None else None,
-                "zone":              live["zone"],
-                "rank":              val.get("rank"),
-                "rank_max":          val.get("rank_max"),
-                "weighted_score":    (val.get("weighted_score") or {}).get("score"),
-                "piotroski_score":   (val.get("piotroski") or {}).get("score"),
-                "piotroski_label":   (val.get("piotroski") or {}).get("label"),
-                "buffett_moat_score":(val.get("buffett_moat") or {}).get("score"),
-                "buffett_moat_label":(val.get("buffett_moat") or {}).get("label"),
-                "fcf_lucro_ratio":   ((val.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio"),
-                "dy_real":           live["dy_real"],
-                "p_now_p_min":       live["p_now_p_min"],
-                "gain_pct":          live["gain_pct"],
-                "price_target_6pct": val.get("price_target_6pct"),
-                "avg_dividends_5y":  round(avg_div, 4) if avg_div else None,
-                "recommendation":    _recommend(dict(val, **live)),
-                "unified_rank":      decision_rank_map.get(ticker),
+                "ticker":               ticker,
+                "archetype":            live_val.get("archetype"),
+                "qtd":                  qtd,
+                "preco_medio":          round(preco_medio, 2),
+                "preco_atual":          round(preco_atual, 2)   if preco_atual  is not None else None,
+                "total_investido":      round(total_inv, 2),
+                "valor_atual":          round(valor_atual, 2),
+                "retorno":              round(retorno_rs, 2),
+                "retorno_pct":          round(retorno_pct, 2)   if retorno_pct  is not None else None,
+                "dy_on_cost":           round(dy_on_cost, 2)    if dy_on_cost   is not None else None,
+                "zone":                 live["zone"],
+                "rank":                 live_val.get("rank"),
+                "rank_max":             live_val.get("rank_max"),
+                "weighted_score":       (live_val.get("weighted_score") or {}).get("score"),
+                "piotroski_score":      (live_val.get("piotroski") or {}).get("score"),
+                "piotroski_label":      (live_val.get("piotroski") or {}).get("label"),
+                "buffett_moat_score":   (live_val.get("buffett_moat") or {}).get("score"),
+                "buffett_moat_label":   (live_val.get("buffett_moat") or {}).get("label"),
+                "fcf_lucro_ratio":      ((live_val.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio"),
+                "dy_real":              live["dy_real"],
+                "p_now_p_min":          live["p_now_p_min"],
+                "gain_pct":             live["gain_pct"],
+                "price_target_6pct":    live_val.get("price_target_6pct"),
+                "intrinsic_value":      (live_val.get("dcf") or {}).get("intrinsic_value"),
+                "margin_of_safety":     (live_val.get("dcf") or {}).get("margin_of_safety"),
+                "avg_dividends_5y":     round(avg_div, 4) if avg_div else None,
+                "dividend_sustainable": round(div_sust, 4) if div_sust is not None else None,
+                "recommendation":       _recommend(dict(live_val, **live)),
+                "unified_rank":         decision_rank_map.get(ticker),
             }
         else:
             # Ação conhecida que falhou nos filtros obrigatórios
-            # Tenta calcular análise completa sem restrições de pré-qualificação
-            forced_val = valuation_calculator.calculate(ticker, force=True)
-            if forced_val and preco_atual and preco_atual > 0:
-                # Recalcula price_now com preço atualizado do cache
-                forced_val["price_now"] = round(preco_atual, 2)
-                avg_div_f = forced_val.get("avg_dividends_5y") or 0
-                dy_on_cost_f = round((avg_div_f / preco_medio) * 100, 2) if avg_div_f and preco_medio else None
+            forced_raw = valuation_calculator.calculate(ticker, force=True)
+            forced_val = (
+                valuation_calculator.refresh_live_valuation_metrics(forced_raw, preco_atual)
+                if forced_raw is not None
+                else None
+            )
+            avg_div_f = forced_val.get("avg_dividends_5y") if forced_val else None
+            div_sust_f = forced_val.get("dividend_sustainable") if forced_val else None
+            div_ref_f = div_sust_f if div_sust_f is not None else (avg_div_f or 0)
+            if forced_val and preco_atual and preco_atual > 0 and div_ref_f and preco_medio:
+                dy_on_cost_f = round((div_ref_f / preco_medio) * 100, 2)
             else:
                 dy_on_cost_f = None
-            # price_now acima foi sobrescrito sem refazer a zona — recalcula aqui
             live_f = _refresh_price_derived(forced_val or {}, preco_atual)
-            forced_oe = None
+            forced_unified_rank = None
             if forced_val:
                 hist_entry = repo.get_history(ticker) or {}
-                bcf = hist_entry.get("buffett_cashflow") or {}
-                if "owner_earnings_positivo" in bcf:
-                    forced_oe = bcf.get("owner_earnings_positivo")
-                else:
-                    moat_flags = (forced_val.get("buffett_moat") or {}).get("flags") or {}
-                    if bool(moat_flags.get("cashflow_available")):
-                        forced_oe = moat_flags.get("moat_owner_earnings_ok")
-            _rank_input = {
-                "weighted_score":    (forced_val.get("weighted_score") or {}).get("score")                                           if forced_val else None,
-                "buffett_moat_score":(forced_val.get("buffett_moat") or {}).get("score")                                             if forced_val else None,
-                "piotroski_score":   (forced_val.get("piotroski") or {}).get("score")                                                if forced_val else None,
-                "fcf_lucro_ratio":   ((forced_val.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio")    if forced_val else None,
-                "dy_real":           live_f["dy_real"]          if forced_val else None,
-                "payout":            forced_val.get("payout")   if forced_val else None,
-                "owner_earnings_positivo": forced_oe,
-            }
-            forced_unified_rank = _calc_unified_rank(_rank_input) if forced_val else None
+                rank_input = build_unified_rank_input(forced_val, history=hist_entry)
+                rank_input["dy_real"] = live_f["dy_real"]
+                forced_unified_rank = _calc_unified_rank(rank_input)
             position = {
-                "ticker":            ticker,
-                "qtd":               qtd,
-                "preco_medio":       round(preco_medio, 2),
-                "preco_atual":       round(preco_atual, 2)   if preco_atual  is not None else None,
-                "total_investido":   round(total_inv, 2),
-                "valor_atual":       round(valor_atual, 2),
-                "retorno":           round(retorno_rs, 2),
-                "retorno_pct":       round(retorno_pct, 2)   if retorno_pct  is not None else None,
-                "dy_on_cost":        dy_on_cost_f,
-                "zone":              live_f["zone"]                                             if forced_val else None,
-                "rank":              forced_val.get("rank")                                     if forced_val else None,
-                "rank_max":          forced_val.get("rank_max")                                 if forced_val else None,
-                "weighted_score":    (forced_val.get("weighted_score") or {}).get("score")      if forced_val else None,
-                "piotroski_score":   (forced_val.get("piotroski") or {}).get("score")           if forced_val else None,
-                "piotroski_label":   (forced_val.get("piotroski") or {}).get("label")           if forced_val else None,
-                "buffett_moat_score":(forced_val.get("buffett_moat") or {}).get("score")        if forced_val else None,
-                "buffett_moat_label":(forced_val.get("buffett_moat") or {}).get("label")        if forced_val else None,
-                "fcf_lucro_ratio":   ((forced_val.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio") if forced_val else None,
-                "dy_real":           live_f["dy_real"]                                          if forced_val else None,
-                "p_now_p_min":       live_f["p_now_p_min"]                                      if forced_val else None,
-                "gain_pct":          live_f["gain_pct"]                                         if forced_val else None,
-                "price_target_6pct": forced_val.get("price_target_6pct")                        if forced_val else None,
-                "avg_dividends_5y":  round(avg_div_f, 4) if (forced_val and avg_div_f) else None,
-                "recommendation":    "FORA_CRITERIOS",
-                "unified_rank":      forced_unified_rank,
+                "ticker":               ticker,
+                "archetype":            forced_val.get("archetype")                                if forced_val else None,
+                "qtd":                  qtd,
+                "preco_medio":          round(preco_medio, 2),
+                "preco_atual":          round(preco_atual, 2)   if preco_atual  is not None else None,
+                "total_investido":      round(total_inv, 2),
+                "valor_atual":          round(valor_atual, 2),
+                "retorno":              round(retorno_rs, 2),
+                "retorno_pct":          round(retorno_pct, 2)   if retorno_pct  is not None else None,
+                "dy_on_cost":           dy_on_cost_f,
+                "zone":                 live_f["zone"]                                             if forced_val else None,
+                "rank":                 forced_val.get("rank")                                     if forced_val else None,
+                "rank_max":             forced_val.get("rank_max")                                 if forced_val else None,
+                "weighted_score":       (forced_val.get("weighted_score") or {}).get("score")      if forced_val else None,
+                "piotroski_score":      (forced_val.get("piotroski") or {}).get("score")           if forced_val else None,
+                "piotroski_label":      (forced_val.get("piotroski") or {}).get("label")           if forced_val else None,
+                "buffett_moat_score":   (forced_val.get("buffett_moat") or {}).get("score")        if forced_val else None,
+                "buffett_moat_label":   (forced_val.get("buffett_moat") or {}).get("label")        if forced_val else None,
+                "fcf_lucro_ratio":      ((forced_val.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio") if forced_val else None,
+                "dy_real":              live_f["dy_real"]                                          if forced_val else None,
+                "p_now_p_min":          live_f["p_now_p_min"]                                      if forced_val else None,
+                "gain_pct":             live_f["gain_pct"]                                         if forced_val else None,
+                "price_target_6pct":    forced_val.get("price_target_6pct")                        if forced_val else None,
+                "intrinsic_value":      (forced_val.get("dcf") or {}).get("intrinsic_value")       if forced_val else None,
+                "margin_of_safety":     (forced_val.get("dcf") or {}).get("margin_of_safety")      if forced_val else None,
+                "avg_dividends_5y":     round(avg_div_f, 4) if (forced_val and avg_div_f) else None,
+                "dividend_sustainable": round(div_sust_f, 4) if (forced_val and div_sust_f is not None) else None,
+                "recommendation":       "FORA_CRITERIOS",
+                "unified_rank":         forced_unified_rank,
             }
 
         position["price_unavailable"] = ticker in price_unavailable

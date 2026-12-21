@@ -2125,29 +2125,35 @@ function _decFromVal(ticker, val) {
   const ind = val.indicators || {};
   return {
     ticker,
-    zone:               val.zone,
-    price_now:          val.price_now,
-    price_target_6pct:  val.price_target_6pct,
-    price_target_8pct:  val.price_target_8pct,
-    price_target_5pct:  val.price_target_5pct,
-    price_min_6m:       val.price_min_6m,
-    price_max_6m:       val.price_max_6m,
-    gain_pct:           val.gain_pct_to_target,
-    dy_real:            val.dy_real,
-    payout:             val.payout,
-    accumulation_score: val.accumulation_score,
-    p_now_p_min:        val.p_now_p_min,
-    avg_dividends_5y:   val.avg_dividends_5y,
-    weighted_score:     ws.score,
-    piotroski_score:    pio.score,
-    piotroski_label:    pio.label,
-    buffett_moat_score: moat.score,
-    buffett_moat_label: moat.label,
-    fcf_lucro_ratio:    (moat.cashflow_values || {}).fcf_lucro_ratio ?? null,
-    sector:             ind.sector,
-    segmento:           ind.segmento,
-    is_best:            false,
-    dividend_growing:   val.flags ? val.flags.dividendo_crescente_ok : false,
+    archetype:            val.archetype || null,
+    zone:                 val.zone,
+    price_now:            val.price_now,
+    price_target_6pct:    val.price_target_6pct,
+    price_target_8pct:    val.price_target_8pct,
+    price_target_5pct:    val.price_target_5pct,
+    price_min_6m:         val.price_min_6m,
+    price_max_6m:         val.price_max_6m,
+    gain_pct:             val.gain_pct_to_target,
+    dy_real:              val.dy_real,
+    dy_12m:               val.dy_12m ?? null,
+    payout:               val.payout,
+    payout_fcf:           val.payout_fcf,
+    payout_divergencia:   val.payout_divergencia,
+    accumulation_score:   val.accumulation_score,
+    p_now_p_min:          val.p_now_p_min,
+    avg_dividends_5y:     val.avg_dividends_5y,
+    dividend_sustainable: val.dividend_sustainable ?? null,
+    weighted_score:       ws.score,
+    piotroski_score:      pio.score,
+    piotroski_label:      pio.label,
+    buffett_moat_score:   moat.score,
+    buffett_moat_label:   moat.label,
+    fcf_lucro_ratio:      (moat.cashflow_values || {}).fcf_lucro_ratio ?? null,
+    sector:               ind.sector,
+    segmento:             ind.segmento,
+    is_best:              !!val.is_best,
+    unified_rank:         val.unified_rank ?? null,
+    dividend_growing:     val.flags ? val.flags.dividendo_crescente_ok : false,
     is_gold: false, is_below_vpa_target: false, is_bronze: false, is_buffett_seal: false,
   };
 }
@@ -2211,6 +2217,13 @@ function renderElementCard(ticker, dec, val) {
     <div class="elem-symbol" style="color:${color}">${ticker}</div>
     <div class="elem-name">${company}</div>
     ${sector ? `<div class="elem-sector">${sector}</div>` : ''}
+    ${(val.archetype || dec.archetype) ? `<div style="margin-top:3px;font-size:9px;color:var(--blue);letter-spacing:.4px;text-transform:uppercase;text-align:center">${({
+      FIN_BANCOS_SEG: 'Arquétipo: Bancos & Seguros',
+      FIN_FEE_HOLDING: 'Arquétipo: Holdings & Fee',
+      UTILITIES_CONCESSOES: 'Arquétipo: Concessões & Utilities',
+      CICLICAS_COMMODITIES: 'Arquétipo: Cíclicas & Commodities',
+      COMPOUNDERS_GERAL: 'Arquétipo: Compounders',
+    })[val.archetype || dec.archetype] || (val.archetype || dec.archetype)}</div>` : ''}
     <hr class="elem-divider">
     ${foraWarning}
     <div class="radar-wrap"><canvas id="radarChart"></canvas></div>
@@ -2585,60 +2598,110 @@ function _rptTipOut(btn) {
 
 function renderPriceCards(dec, val) {
   const dcf  = val.dcf  || null;
-  const iv   = dcf ? dcf.intrinsic_value  : null;
+  const fvb  = val.fair_value_band || {};
+  const rdcf = val.reverse_dcf || null;
+  const conv = val.convergence || null;
+  const livePrice = (val.price_now != null ? val.price_now : dec.price_now);
+  const iv   = (fvb.base != null) ? fvb.base : (dcf ? dcf.intrinsic_value : null);
   const mos  = dcf ? dcf.margin_of_safety : null;
   const mosDsp = mos != null
     ? (mos < -200 ? '< −200%' : (mos >= 0 ? '+' : '') + mos.toFixed(1) + '%')
     : '—';
   const acum30pct = (dec.accumulation_30d_days != null && dec.accumulation_30d_total > 0)
     ? dec.accumulation_30d_days / dec.accumulation_30d_total * 100 : null;
+
+  const modelLabels = {
+    RESIDUAL_INCOME_2S_REAL: 'Residual Income Real',
+    DDM_FCFE_2S_REAL: 'DDM / FCFE Real',
+    REGULATORY_DDM_EV_EBITDA_BLEND: 'DDM Reg + EV/EBITDA',
+    MID_CYCLE_NOPAT_7Y_REAL: 'NOPAT Meio-Ciclo 7a',
+    DCF_CLEAN_SURPLUS_2S_REAL: 'DCF Clean-Surplus Real',
+  };
+  const modelLbl = modelLabels[fvb.model || (dcf && dcf.model)] || 'Valuation Real';
+  const bandSub = (fvb.floor != null && fvb.ceiling != null)
+    ? `Piso R$ ${fvb.floor.toFixed(2)} · Teto R$ ${fvb.ceiling.toFixed(2)}`
+    : `${modelLbl}`;
+  const keExtra = fvb.ke_real_pct != null
+    ? `<div class="pc-fcf-row"><span class="pc-fcf-label">Ke real</span><span>${fvb.ke_real_pct.toFixed(2)}%${fvb.wacc_real_pct != null ? ' · WACC ' + fvb.wacc_real_pct.toFixed(2) + '%' : ''}</span></div>`
+    : '';
+
+  const rdcfExtra = (() => {
+    if (!rdcf || rdcf.g_implied_real_pct == null) return '';
+    const gi = rdcf.g_implied_real_pct;
+    const gb = rdcf.g_benchmark_real_pct;
+    const gCls = gi <= 0 ? 'pc-green' : (gb != null && gi <= gb ? 'pc-yellow' : 'pc-red');
+    const benchTxt = gb != null ? ` (hist ${gb >= 0 ? '+' : ''}${gb.toFixed(1)}%)` : '';
+    return `<div class="pc-fcf-row"><span class="pc-fcf-label">g impl. real</span><span class="${gCls}">${gi >= 0 ? '+' : ''}${gi.toFixed(1)}%${benchTxt}</span></div>`;
+  })();
+
+  const convExtra = (() => {
+    if (!conv || conv.score == null) return '';
+    const sc = conv.score;
+    const p = conv.pillars || {};
+    const cCls = sc >= 2 ? 'pc-green' : (sc === 1 ? 'pc-yellow' : 'pc-red');
+    const dots = `${p.renda_sustentavel ? '✓' : '·'}Renda ${p.intrinseco_mos_e_g ? '✓' : '·'}VI ${p.relativo_pos_ir ? '✓' : '·'}Rel`;
+    return `<div class="pc-fcf-row"><span class="pc-fcf-label">Convergência</span><span class="${cCls}">${sc}/3 (${dots})</span></div>`;
+  })();
+
+  const dyRealVal = (val.dy_real != null ? val.dy_real : dec.dy_real);
+  const dy12mVal  = (val.dy_12m != null ? val.dy_12m : dec.dy_12m);
+  const t6Val     = (val.price_target_6pct != null ? val.price_target_6pct : dec.price_target_6pct);
+  const t8Val     = (val.price_target_8pct != null ? val.price_target_8pct : dec.price_target_8pct);
+  const gainVal   = (val.gain_pct_to_target != null ? val.gain_pct_to_target : dec.gain_pct);
+  const payoutVal = (val.payout != null ? val.payout : dec.payout);
+
   const cards = [
     { label: 'Preço Atual',
-      value: fmtR(dec.price_now),
-      sub: 'última cotação',
+      value: fmtR(livePrice),
+      sub: 'última cotação ao vivo',
       cls: '',
-      tip: 'Último preço negociado em bolsa. Atualizado a cada 30 minutos durante o pregão.' },
-    { label: 'Valor Intrínseco',
+      tip: 'Último preço negociado em bolsa. Paridade ao vivo garantida entre Screening, Carteira e Modal.' },
+    { label: 'Preço Justo (Base)',
       value: iv != null ? 'R$ ' + iv.toFixed(2) : '—',
-      sub: 'VI · DCF · 10% a.a.',
-      cls: (iv != null && dec.price_now) ? (iv > dec.price_now ? 'pc-green' : 'pc-red') : '',
-      tip: 'Valor Intrínseco (VI) pelo método DCF (Discounted Cash Flow) — Buffett.\nBase: LPA = preço ÷ P·L. Qualidade FCF penaliza o crescimento (FCF baixo → crescimento menor, não base menor).\nProjeção 10 anos: crescimento fase 1 limitado pelo MOAT (FORTE=15%, MODERADO=10%, FRACO=5%), fase 2 = fade 50%. Taxa de desconto: 10% (mínimo Buffett, independente da Selic). Terminal: Gordon Growth a 3,5%.\nRetorna — quando P·L é negativo ou indisponível.' },
-    { label: 'Margem de SEG',
+      sub: bandSub,
+      cls: (iv != null && livePrice) ? (iv > livePrice ? 'pc-green' : 'pc-red') : '',
+      tip: `Banda de Preço Justo 100% invariante à cotação atual em moeda real constante.\nMotor setorial: ${modelLbl}.\nPiso conservador (+1,25 p.p. no Ke) | Base | Teto construtivo (−1,00 p.p. no Ke).`,
+      extra: keExtra },
+    { label: 'Margem & Convergência',
       value: mosDsp,
-      sub: 'desconto ao VI · DCF',
+      sub: 'desconto ao Preço Justo',
       cls: mos != null ? (mos >= 20 ? 'pc-green' : mos >= 0 ? 'pc-yellow' : 'pc-red') : '',
-      tip: 'Margem de Segurança em relação ao Valor Intrínseco (VI / DCF).\nFórmula: (VI − Preço) ÷ VI × 100. Escala de 0% a 100% (100% = ação valendo zero).\n≥ 20% → boa margem (verde) | 0–20% → margem estreita (amarelo) | Negativo → acima do VI (vermelho) | < −200% exibido como "< −200%".' },
+      tip: 'Margem de Segurança ao vivo: (Preço Justo Base − Preço Atual) ÷ Preço Justo Base.\nExpectativa implícita (Reverse DCF): crescimento real anual embutido na cotação atual.\nConvergência (0/3 a 3/3): Renda Sustentável + Intrínseco/Reverse DCF + Múltiplo Relativo Pós-IR.',
+      extra: rdcfExtra + convExtra },
     { label: 'Target 6%',
-      value: fmtR(dec.price_target_6pct),
-      sub: 'Bazin · Barsi',
+      value: fmtR(t6Val),
+      sub: val.bazin_deteriorating ? 'Bazin Sustentável (trava presente)' : 'Bazin Sustentável (6%)',
       cls: 'pc-green',
-      tip: 'Preço-alvo pelo método Bazin/Barsi: dividendo médio 5 anos ÷ 6%.\nRepresenta o preço máximo para obter renda passiva de 6% a.a. — piso de valuation por dividendos.' },
+      tip: 'Preço-alvo Bazin Sustentável em moeda real: dividendo recorrente sustentável (truncado contra reservas extraordinárias e limitado pela capacidade real do arquétipo) ÷ 6%.' },
     { label: 'Target 8%',
-      value: fmtR(dec.price_target_8pct),
-      sub: 'zona agressiva',
+      value: fmtR(t8Val),
+      sub: 'zona agressiva (8%)',
       cls: 'pc-yellow',
-      tip: 'Zona agressiva Barsi: dividendo médio 5 anos ÷ 8%.\nAbaixo deste preço o ativo oferece yield real ≥ 8% — indica forte margem de segurança e oportunidade de acumulação.' },
+      tip: 'Zona agressiva Barsi sobre o dividendo sustentável em moeda real ÷ 8%.' },
     { label: 'Potencial',
-      value: fmtPct(dec.gain_pct),
+      value: fmtPct(gainVal),
       sub: 'upside até target 6%',
-      cls: (dec.gain_pct != null && dec.gain_pct >= 0) ? 'pc-green' : '',
-      tip: 'Potencial de valorização até o target de 6% (Bazin).\nFórmula: (target6% − preço atual) ÷ preço atual. Positivo = abaixo do target; negativo = acima do target.' },
-    { label: 'DY Real',
-      value: dec.dy_real != null ? dec.dy_real.toFixed(2) + '%' : '—',
-      sub: 'yield com preço atual',
+      cls: (gainVal != null && gainVal >= 0) ? 'pc-green' : '',
+      tip: 'Potencial de valorização ao vivo até o Target 6% Sustentável.' },
+    { label: 'DY Sustentável',
+      value: dyRealVal != null ? dyRealVal.toFixed(2) + '%' : '—',
+      sub: 'yield recorrente real',
       cls: 'pc-green',
-      tip: 'Dividend Yield real calculado com o preço atual:\nsoma dos dividendos pagos nos últimos 12 meses ÷ preço atual × 100.\nReferência mínima: 6% a.a. (Bazin/Barsi).' },
-    { label: 'Payout',
-      value: dec.payout != null ? dec.payout.toFixed(1) + '%' : '—',
+      tip: 'Dividend Yield recorrente sustentável ao preço atual (imune a picos únicos de reserva).\nLinha auxiliar mostra o DY efetivamente pago nos últimos 365 dias.',
+      extra: dy12mVal != null ? `<div class="pc-fcf-row"><span class="pc-fcf-label">Pago 12m</span><span>${dy12mVal.toFixed(2)}%</span></div>` : '' },
+    { label: 'Payout Efetivo',
+      value: payoutVal != null ? payoutVal.toFixed(1) + '%' : '—',
       sub: 'distribuição do lucro',
-      cls: dec.payout != null && dec.payout > 100 ? 'pc-red' : (dec.payout != null && dec.payout <= 100 ? 'pc-green' : ''),
-      tip: 'Percentual do lucro líquido distribuído como dividendo.\nFaixa saudável: 40%–80% (Bazin). Abaixo de 40% a empresa retém muito; acima de 80% pode comprometer o reinvestimento.\n⚠️ Acima de 100%: empresa está pagando dividendo com dívida ou reservas — sinal de insustentabilidade.\n\nPayout FCF = payout contábil ÷ (FCF/Lucro). Empresas com alto D&A podem ter FCF > lucro, tornando o payout real menor que o contábil.',
+      cls: payoutVal != null && payoutVal > 100 ? 'pc-red' : (payoutVal != null && payoutVal <= 100 ? 'pc-green' : ''),
+      tip: 'Payout auditado contra o LPA econômico (corrige distorções de JCP/reservas do StatusInvest).\nConcessões e Holdings puras toleram até 95% de forma saudável.',
       extra: (() => {
-        if (dec.payout_fcf == null) return '';
-        const fcfCls = dec.payout_fcf > 100 ? 'pc-red' : 'pc-green';
-        let html = `<div class="pc-fcf-row"><span class="pc-fcf-label">FCF</span><span class="${fcfCls}">${dec.payout_fcf.toFixed(1)}%</span></div>`;
-        if (dec.payout_divergencia != null && dec.payout_divergencia > 30) {
-          html += `<div class="pc-fcf-alert">⚠ divergência ${dec.payout_divergencia.toFixed(0)}p.p. — verifique JCP e amortizações</div>`;
+        const pfcf = val.payout_fcf != null ? val.payout_fcf : dec.payout_fcf;
+        const pdiv = val.payout_divergencia != null ? val.payout_divergencia : dec.payout_divergencia;
+        if (pfcf == null) return '';
+        const fcfCls = pfcf > 100 ? 'pc-red' : 'pc-green';
+        let html = `<div class="pc-fcf-row"><span class="pc-fcf-label">FCF</span><span class="${fcfCls}">${pfcf.toFixed(1)}%</span></div>`;
+        if (pdiv != null && pdiv > 30) {
+          html += `<div class="pc-fcf-alert">⚠ divergência ${pdiv.toFixed(0)}p.p. — verifique JCP e amortizações</div>`;
         }
         return html;
       })() },
@@ -5035,7 +5098,7 @@ function renderPortfolioSummary(s) {
   const retPct = s.retorno_total_pct || 0;
 
   const _divCalc = (list) => list.reduce((acc, p) => {
-    const divAnual = p.avg_dividends_5y ?? p.dividends_sum_12m ?? null;
+    const divAnual = p.dividend_sustainable ?? p.avg_dividends_5y ?? p.dividends_sum_12m ?? null;
     if (p.qtd && divAnual != null) acc += p.qtd * divAnual;
     return acc;
   }, 0);

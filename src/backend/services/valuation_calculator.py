@@ -1,52 +1,51 @@
 """
-Serviço de cálculo de valuation por ticker.
+Serviço de cálculo de valuation por ticker (Etapa 3).
 Combina dados de:
-  - all_indicators.json (indicadores fundamentalistas)
-  - stock_history.json  (min/max 6m + dividendos 4a)
-  - stock_prices.json   (preço atual)
+  - all_indicators.json     (indicadores fundamentalistas + taxonomia setorial)
+  - stock_history.json      (min/max 6m + dividendos 5a + métricas Buffett)
+  - financials_history.json (DRE, Balanço e FCO de 10 anos em BRL saneado)
+  - macro_context.json      (Selic, IPCA e NTN-B real via market_service)
+  - stock_prices.json       (preço atual)
 
-Calcula e persiste em data/valuations.json via stock_repository.
+Implementa:
+  1. Partição fechada e exaustiva em 5 Arquétipos Setoriais (`classify_sector_archetype`)
+  2. Adaptação setorial de `weighted_score` (21 critérios), `piotroski` (9 sinais)
+     e `buffett_moat` (0-10) com travas universais de sinal (`vpa > 0`, `p_l > 0`)
+  3. Ponte Algébrica `EV -> Controlador -> Ação/Unit` (`N_eq`, `k_charter`, `phi_ctrl`)
+  4. Bazin Sustentável em moeda real + 5 Motores de Preço Justo (`Piso | Base | Teto`)
+     100% invariantes a preço + Reverse DCF Monótono + Convergência `0/3..3/3`
+  5. Recálculo ao vivo puro (`refresh_live_valuation_metrics`) compartilhado por
+     Screening (`decision_service`), Carteira (`portfolio_service`) e Modal (`api_server`)
 
-Critérios implementados (baseados em Barsi, Bazin, Graham, Greenblatt, Lynch):
-  1.  DY real >= 6%
-  2.  Preço abaixo do price_target_6pct (Bazin/Barsi)
-  3.  Preço abaixo do price_target_8pct (zona agressiva Barsi)
-  4.  P/VP <= 1.5
-  5.  Preço <= VPA
-  6.  P/L <= 15
-  7.  Graham combinado: P/L × P/VP <= 22.5
-  8.  Dívida Líq./PL <= 1
-  9.  Dívida Líq./EBITDA <= 3
-  10. Liquidez Corrente >= 2 (Graham)
-  11. Margem EBIT >= 10%
-  12. Margem Líquida >= 10%
-  13. ROE >= 10%
-  14. ROIC >= 10%
-  15. CAGR Receita 5a >= 5%
-  16. CAGR Lucro 5a >= 5%
-  17. Payout entre 40% e 80% (Bazin)
-  18. Pagou dividendos nos últimos 4 anos
-  19. Liquidez diária >= R$200k
-  20. Passivo/Ativo <= 1
-  21. Score de acumulação silenciosa >= 50% (Barsi)
-
-Rank máximo: 21 pontos.
-
-Uso direto:
-    python valuation_calculator.py                  # calcula todos os válidos
-    python valuation_calculator.py BBAS3 PETR4      # calcula tickers específicos
+Compatível estritamente com Python 3.8+.
 """
 
-import json
+import copy
+import math
+import statistics
 import sys
 import os
-from typing import Optional
+from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from repositories import stock_repository as repo
 from config import rules
 from services.buffett_fetcher import _calc_tendencia
+from services import valuation_engines
+
+
+def _is_best_barsi(sector_info: dict) -> bool:
+    """Mesma regra canônica de Barsi BEST (`decision_service._is_best`), sem import circular."""
+    sub = sector_info.get("subsetor", "")
+    seg = sector_info.get("segmento", "")
+    if seg == "Bancos":
+        return True
+    if sub in ("Energia Elétrica", "Água e Saneamento"):
+        return True
+    if sub == "Previdência e Seguros" or "Segur" in seg or "Ressegur" in seg:
+        return True
+    return False
 
 
 def _lookup_sector(ticker: str, sectors: dict) -> dict:
@@ -54,12 +53,14 @@ def _lookup_sector(ticker: str, sectors: dict) -> dict:
     return sectors.get(ticker.upper(), {})
 
 
-_SECTORS = repo.get_all_sectors()
-
-
-def _safe_float(value, default=None) -> Optional[float]:
+def _safe_float(value, default: Optional[float] = None) -> Optional[float]:
+    if value is None:
+        return default
     try:
-        return float(value)
+        f = float(value)
+        if math.isnan(f) or math.isinf(f):
+            return default
+        return f
     except (TypeError, ValueError):
         return default
 
@@ -67,9 +68,9 @@ def _safe_float(value, default=None) -> Optional[float]:
 def _calc_zone(price_now: float, target_6: float, target_8: float, target_5: float) -> str:
     """
     Determina a zona de preço do ativo:
-      COMPRA_FORTE : preço <= target_8pct (yield real >= 8%)
-      COMPRA       : preço <= target_6pct (yield real >= 6%)
-      MONITORAR    : preço <= target_5pct (yield real >= 5%)
+      COMPRA_FORTE : preço <= target_8pct (yield real sustentável >= 8%)
+      COMPRA       : preço <= target_6pct (yield real sustentável >= 6%)
+      MONITORAR    : preço <= target_5pct (yield real sustentável >= 5%)
       CARO         : preço > target_5pct
     """
     if target_8 and price_now <= target_8:
@@ -81,20 +82,105 @@ def _calc_zone(price_now: float, target_6: float, target_8: float, target_5: flo
     return "CARO"
 
 
+def classify_sector_archetype(
+    sector_info: Optional[dict],
+    indicators: Optional[dict],
+    financials_hist: Optional[dict] = None,
+) -> str:
+    """Partição determinística fechada nos 5 Arquétipos Setoriais (Seção 3.2).
+
+    Substitui integralmente o antigo proxy `pl_ativo <= 0.20` (que classificava
+    empresas industriais insolventes com PL < 0 como bancos e deixava seguradoras
+    capitalizadas de fora).
+    """
+    sec = sector_info or {}
+    ind = indicators or {}
+
+    setor = (sec.get("setor") or "").strip()
+    sub = (sec.get("subsetor") or "").strip()
+    seg = (sec.get("segmento") or "").strip()
+
+    if not setor and ind.get("sectorname"):
+        setor = repo._fix_sector_name(ind.get("sectorname"))
+    if not sub and ind.get("subsectorname"):
+        sub = repo._fix_sector_name(ind.get("subsectorname"))
+    if not seg and ind.get("segmentname"):
+        seg = repo._fix_sector_name(ind.get("segmentname"))
+
+    pl_ativo = _safe_float(ind.get("pl_ativo"))
+    roe = _safe_float(ind.get("roe"))
+    p_sr = _safe_float(ind.get("p_sr"))
+    m_ebit = _safe_float(ind.get("margemebit"))
+
+    # Verificação de holding pura de equivalência patrimonial (ex.: BRAP3/BRAP4)
+    is_pure_mep_holding = False
+    if pl_ativo is not None and pl_ativo >= 0.75:
+        dre = (financials_hist or {}).get("dre") or {}
+        rec_map = dre.get("receita_liquida") or {}
+        rec_vals = [_safe_float(v) for v in rec_map.values()]
+        rec_non_null = [v for v in rec_vals if v is not None]
+        if rec_non_null and max(abs(v) for v in rec_non_null) == 0.0:
+            is_pure_mep_holding = True
+        elif not rec_non_null and (p_sr is None or p_sr == 0.0) and (m_ebit is None or m_ebit == 0.0) and (roe or 0.0) > 0:
+            is_pure_mep_holding = True
+
+    # 1. FIN_FEE_HOLDING
+    if seg in ("Corretoras de Seguros", "Gestão de Recursos e Investimentos", "Serviços Financeiros Diversos"):
+        return "FIN_FEE_HOLDING"
+    if seg == "Bancos" and pl_ativo is not None and pl_ativo >= rules.BANK_PL_ATIVO_HOLDING_MIN:
+        return "FIN_FEE_HOLDING"
+    if (
+        seg in ("Seguradoras", "Resseguradoras")
+        and pl_ativo is not None and pl_ativo >= rules.INSURER_ASSET_LIGHT_PL
+        and (roe or 0.0) >= rules.INSURER_ASSET_LIGHT_ROE
+    ):
+        return "FIN_FEE_HOLDING"
+    if is_pure_mep_holding:
+        return "FIN_FEE_HOLDING"
+
+    # 2. FIN_BANCOS_SEG
+    if sub in ("Intermediários Financeiros", "Previdência e Seguros") or seg in (
+        "Bancos", "Soc. Crédito e Financiamento", "Seguradoras", "Resseguradoras"
+    ):
+        return "FIN_BANCOS_SEG"
+
+    # 3. UTILITIES_CONCESSOES
+    if (
+        setor in ("Utilidade Pública", "Telecomunicações")
+        and "Mídia" not in seg
+        and "Publicidade" not in seg
+    ) or seg in (
+        "Energia Elétrica",
+        "Água e Saneamento",
+        "Gás",
+        "Exploração de Rodovias",
+        "Transporte Ferroviário",
+        "Telecomunicações",
+    ):
+        return "UTILITIES_CONCESSOES"
+
+    # 4. CICLICAS_COMMODITIES
+    if (
+        setor in ("Materiais Básicos", "Petróleo, Gás e Biocombustíveis")
+        or sub == "Agropecuária"
+        or seg in (
+            "Incorporações",
+            "Açucar e Alcool",
+            "Carnes e Derivados",
+            "Construção Pesada",
+            "Material Rodoviário",
+            "Transporte Aéreo",
+            "Transporte Hidroviário",
+        )
+    ):
+        return "CICLICAS_COMMODITIES"
+
+    # 5. COMPOUNDERS_GERAL (fallback universal — nunca confunde PL < 0 industrial com banco)
+    return "COMPOUNDERS_GERAL"
+
+
 def _calc_weighted_score(flags: dict) -> dict:
-    """
-    Score ponderado (0-100) baseado nos 21 critérios com pesos diferenciados.
-
-    Grupos e pesos (ver rules.WEIGHTED_SCORE_WEIGHTS):
-      Qualidade/Rentabilidade : peso 3  (ROE, ROIC, margens)
-      Crescimento             : peso 2  (CAGR receita/lucro, dividendo crescente)
-      Dívida/Segurança        : peso 2  (DL/PL, DL/EBITDA, passivo/ativo, liq. corrente)
-      Preço/Valuation         : peso 1.5 (P/L, P/VP, Graham, abaixo VPA)
-      Dividendos/Renda        : peso 1.5 (DY, targets 6%/8%, payout)
-      Técnico/Liquidez        : peso 1  (liq. diária, acumulação)
-
-    Retorna dict com score (0-100), pontos ganhos e máximo possível.
-    """
+    """Score ponderado (0-100) baseado nos 21 critérios com pesos diferenciados."""
     earned = sum(
         rules.WEIGHTED_SCORE_WEIGHTS.get(flag, 0.0)
         for flag, val in flags.items()
@@ -109,8 +195,8 @@ def _calc_weighted_score(flags: dict) -> dict:
     }
 
 
-def _extract_dre_hist(dre: dict, metric: str, n: int = 10) -> tuple:
-    """Extrai série histórica de DRE (mais recente primeiro). Retorna (anos, valores)."""
+def _extract_dre_hist(dre: dict, metric: str, n: int = 10) -> Tuple[List[str], List[Optional[float]]]:
+    """Extrai série histórica anual de DRE (mais recente primeiro). Retorna (anos, valores)."""
     raw = dre.get(metric, {})
     pairs = []
     for k, v in raw.items():
@@ -123,7 +209,7 @@ def _extract_dre_hist(dre: dict, metric: str, n: int = 10) -> tuple:
     return [str(p[0]) for p in pairs], [p[1] for p in pairs]
 
 
-def _align_hist_to_anos(dre: dict, metric: str, anos: list) -> list:
+def _align_hist_to_anos(dre: dict, metric: str, anos: list) -> List[Optional[float]]:
     """Alinha valores de uma métrica DRE à lista de anos dada (None se ausente)."""
     raw = dre.get(metric, {})
     result = []
@@ -136,156 +222,409 @@ def _align_hist_to_anos(dre: dict, metric: str, anos: list) -> list:
     return result
 
 
-def _calc_buffett_moat_score(indicators_raw: dict, history: dict, financials_hist: dict = None) -> dict:
-    """
-    Buffett Moat Score (0-10) — Fase 1 do plano Warren Buffett.
-    Usa apenas dados já disponíveis em all_indicators.json e stock_history.json.
+def _latest_dict_val(pmap: Optional[dict], prefer_ttm: bool = True) -> Optional[float]:
+    if not isinstance(pmap, dict):
+        return None
+    if prefer_ttm and pmap.get("ttm") is not None:
+        vt = _safe_float(pmap.get("ttm"))
+        if vt is not None:
+            return vt
+    for yk in sorted([k for k in pmap.keys() if str(k).isdigit()], reverse=True):
+        vy = _safe_float(pmap.get(yk))
+        if vy is not None:
+            return vy
+    return None
 
-    Critérios e pesos:
-      Margem Bruta >= 40%     : peso 2 (pricing power — critério principal)
-      Margem Líquida >= 20%   : peso 1 (Buffett vs. 10% atual)
-      ROE >= 20%              : peso 2 (eficiência — critério principal)
-      ROIC >= 15%             : peso 1 (Buffett vs. 10% atual)
-      DL/PL <= 0.5            : peso 1 (dívida muito baixa)
-      CAGR Lucro 5a >= 10%    : peso 1 (crescimento acima da inflação)
-      CAGR Receita 5a >= 5%   : peso 1 (crescimento real de receita)
-      Dividendo crescente     : peso 1 (sinal de saúde do negócio)
 
-    Modificadores de tendência (Fase 3) — aplicados após os 8 critérios base:
-      MB  aprovado  + tendência CAINDO   : −0.5 (pricing power erodindo)
-      MB  reprovado + tendência CRESCENDO:  +0.5 (pricing power em construção)
-      ROE aprovado  + tendência CAINDO   : −0.5 (eficiência de capital caindo)
-      ROE reprovado + tendência CRESCENDO:  +0.5 (eficiência de capital melhorando)
-      Score final: clampado em [0, 10]
+def _compute_dl_ebitda_real(
+    indicators: dict,
+    financials_hist: Optional[dict],
+) -> Tuple[Optional[float], str]:
+    """Calcula DL/EBITDA econômico real sobre `ebitda_saneado` (Seção 3.3.1)."""
+    dre = (financials_hist or {}).get("dre") or {}
+    dl_ttm = _latest_dict_val(dre.get("divida_liquida"), prefer_ttm=True)
+    eb_san = _latest_dict_val(dre.get("ebitda_saneado"), prefer_ttm=True)
+    if eb_san is None:
+        eb_san = _latest_dict_val(dre.get("ebitda"), prefer_ttm=True)
 
-    Score: 0–10 pontos
-      >= 7 → FORTE    (vantagem competitiva durável provável)
-       4–6 → MODERADO (moat parcial ou em desenvolvimento)
-      <= 3 → FRACO    (sem evidência de moat)
-    """
-    score = 0
+    if dl_ttm is not None and eb_san is not None:
+        if eb_san > 0:
+            return round(dl_ttm / eb_san, 2), "ebitda_saneado"
+        if dl_ttm > 0:
+            return 99.0, "ebitda_non_positive"
+        return 0.0, "net_cash"
+
+    dl_ebitda_si = _latest_dict_val(dre.get("dl_ebitda"), prefer_ttm=True)
+    if dl_ebitda_si is not None and eb_san is not None and eb_san > 0:
+        return round(dl_ebitda_si, 2), "si_dl_ebitda"
+
+    dl_ebit_ind = _safe_float(indicators.get("dividaliquidaebit"))
+    if dl_ebit_ind is not None:
+        return round(dl_ebit_ind, 2), "dl_ebit_fallback"
+    return None, "missing"
+
+
+def _compute_effective_payout(history: dict, lpa_econ: Optional[float]) -> Optional[float]:
+    """Substitui valores corrompidos de `/payoutresult` por cálculo auditável via LPA (Seção 3.4.1)."""
+    payout_si = _safe_float((history or {}).get("payout"))
+    div_12m = _safe_float((history or {}).get("dividends_sum_12m"), 0.0) or 0.0
+    divs_py = (history or {}).get("dividends_per_year") or {}
+    yr_keys = sorted([k for k in divs_py.keys() if str(k).isdigit()], reverse=True)
+    latest_yr_div = _safe_float(divs_py.get(yr_keys[0]), 0.0) if yr_keys else 0.0
+    div_ref = div_12m if div_12m > 0 else latest_yr_div
+
+    payout_calc = None
+    if lpa_econ is not None and lpa_econ > 0 and div_ref and div_ref > 0:
+        payout_calc = round((div_ref / lpa_econ) * 100.0, 2)
+
+    if payout_si is not None and rules.PAYOUT_SI_VALID_MIN <= payout_si <= rules.PAYOUT_SI_VALID_MAX:
+        if payout_calc is None or abs(payout_si - payout_calc) <= rules.PAYOUT_SI_MAX_DIFF:
+            return round(payout_si, 2)
+    if payout_calc is not None:
+        return payout_calc
+    if payout_si is not None and 0.0 <= payout_si <= 200.0:
+        return round(payout_si, 2)
+    return payout_si
+
+
+def _evaluate_criteria_flags(
+    archetype: str,
+    price_now: Optional[float],
+    target_6: Optional[float],
+    target_8: Optional[float],
+    dy_real: Optional[float],
+    lpa_econ: Optional[float],
+    vpa_econ: Optional[float],
+    p_l_fallback: Optional[float],
+    p_vp_fallback: Optional[float],
+    dl_pl: Optional[float],
+    dl_ebitda_real: Optional[float],
+    passivo_ativo: Optional[float],
+    liq_corrente: Optional[float],
+    pl_ativo: Optional[float],
+    m_ebit: Optional[float],
+    m_liq: Optional[float],
+    roe: Optional[float],
+    roic: Optional[float],
+    roa: Optional[float],
+    cagr_r: Optional[float],
+    cagr_l: Optional[float],
+    payout_eff: Optional[float],
+    div_growing: bool,
+    liq_diaria: Optional[float],
+    accumulation_score: Optional[float],
+) -> dict:
+    """Avalia os 21 critérios binários com réguas justas por arquétipo e travas de sinal."""
+    has_price = price_now is not None and price_now > 0
+
+    if has_price and lpa_econ is not None and lpa_econ != 0:
+        p_l_eff = price_now / lpa_econ
+    else:
+        p_l_eff = p_l_fallback
+
+    if has_price and vpa_econ is not None and vpa_econ != 0:
+        p_vp_eff = price_now / vpa_econ
+    else:
+        p_vp_eff = p_vp_fallback
+
+    vpa_pos = vpa_econ is not None and vpa_econ > 0
+    p_l_pos = p_l_eff is not None and p_l_eff > 0
+    p_vp_pos = vpa_pos and p_vp_eff is not None and p_vp_eff > 0
+
+    if archetype == "FIN_BANCOS_SEG":
+        roe_ok = roe is not None and roe >= rules.ROE_MIN
+        roic_ok = (roa is not None and roa >= rules.BANK_ROA_MIN) or (roe is not None and roe >= 15.0)
+        m_ebit_ok = (m_liq is not None and m_liq >= 12.0) or (roe is not None and roe >= 15.0)
+        m_liq_ok = (m_liq is not None and m_liq >= rules.MARGEM_LIQ_MIN) or (roa is not None and roa >= rules.BANK_ROA_MIN)
+        dl_pl_ok = vpa_pos and pl_ativo is not None and (rules.BANK_PL_ATIVO_MIN <= pl_ativo <= 0.55)
+        dl_ebitda_ok = vpa_pos and pl_ativo is not None and pl_ativo >= rules.BANK_PL_ATIVO_MIN and roe_ok
+        passivo_ok = pl_ativo is not None and pl_ativo >= rules.BANK_PL_ATIVO_MIN
+        liq_corr_ok = (roe is not None and roe > 0) and (lpa_econ is not None and lpa_econ > 0)
+        cagr_r_ok = (cagr_r is not None and cagr_r >= rules.CAGR_RECEITA_MIN) or (cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN)
+        cagr_l_ok = cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN
+        payout_ok = payout_eff is not None and 25.0 <= payout_eff <= 85.0
+    elif archetype == "FIN_FEE_HOLDING":
+        roe_ok = roe is not None and roe >= rules.ROE_MIN
+        roic_ok = (roic is not None and roic >= rules.ROIC_MIN) or (roe is not None and roe >= 15.0)
+        m_ebit_ok = (
+            (m_ebit >= rules.MARGEM_EBIT_MIN)
+            if (m_ebit is not None and m_ebit != 0.0)
+            else (roe is not None and roe >= 15.0)
+        )
+        m_liq_ok = (
+            (m_liq >= rules.MARGEM_LIQ_MIN)
+            if (m_liq is not None and m_liq != 0.0)
+            else (roe is not None and roe >= 12.0)
+        )
+        dl_pl_ok = vpa_pos and (
+            (dl_pl is not None and dl_pl <= rules.DL_PL_MAX)
+            or (dl_pl is None and pl_ativo is not None and pl_ativo >= 0.40)
+        )
+        dl_ebitda_ok = (
+            (dl_ebitda_real is not None and dl_ebitda_real <= rules.DL_EBITDA_MAX)
+            or (dl_ebitda_real is None and vpa_pos and pl_ativo is not None and pl_ativo >= 0.40)
+        )
+        passivo_ok = (passivo_ativo is not None and passivo_ativo <= 0.70) or (pl_ativo is not None and pl_ativo >= 0.30)
+        liq_corr_ok = (liq_corrente is not None and liq_corrente >= 1.2) or (pl_ativo is not None and pl_ativo >= 0.45)
+        cagr_r_ok = (
+            (cagr_r >= rules.CAGR_RECEITA_MIN)
+            if (cagr_r is not None and cagr_r != 0.0)
+            else ((cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN) or bool(div_growing))
+        )
+        cagr_l_ok = (cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN) or (
+            cagr_l is None and bool(div_growing) and (roe or 0.0) >= 15.0
+        )
+        payout_ok = payout_eff is not None and rules.PAYOUT_MIN <= payout_eff <= rules.CASH_COW_PAYOUT_MAX
+    elif archetype == "UTILITIES_CONCESSOES":
+        roe_ok = roe is not None and roe >= rules.ROE_MIN
+        roic_ok = (roic is not None and roic >= 8.0) or (roe is not None and roe >= 14.0)
+        m_ebit_ok = m_ebit is not None and m_ebit >= rules.MARGEM_EBIT_MIN
+        m_liq_ok = m_liq is not None and m_liq >= rules.MARGEM_LIQ_MIN
+        dl_pl_ok = vpa_pos and dl_pl is not None and dl_pl <= rules.UTILITIES_DL_PL_MAX
+        dl_ebitda_ok = dl_ebitda_real is not None and dl_ebitda_real <= rules.UTILITIES_DL_EBITDA_MAX
+        passivo_ok = passivo_ativo is not None and passivo_ativo <= rules.UTILITIES_PASSIVO_MAX
+        liq_corr_ok = liq_corrente is not None and liq_corrente >= rules.UTILITIES_LIQ_CORR_MIN
+        cagr_r_ok = cagr_r is not None and cagr_r >= rules.CAGR_RECEITA_MIN
+        cagr_l_ok = cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN
+        payout_ok = payout_eff is not None and rules.PAYOUT_MIN <= payout_eff <= rules.CASH_COW_PAYOUT_MAX
+    else:
+        roe_ok = roe is not None and roe >= rules.ROE_MIN
+        roic_ok = roic is not None and roic >= rules.ROIC_MIN
+        m_ebit_ok = m_ebit is not None and m_ebit >= rules.MARGEM_EBIT_MIN
+        m_liq_ok = m_liq is not None and m_liq >= rules.MARGEM_LIQ_MIN
+        dl_pl_ok = vpa_pos and dl_pl is not None and dl_pl <= rules.DL_PL_MAX
+        dl_ebitda_ok = dl_ebitda_real is not None and dl_ebitda_real <= rules.DL_EBITDA_MAX
+        passivo_ok = passivo_ativo is not None and passivo_ativo <= rules.PASSIVO_ATIVO_MAX
+        liq_corr_ok = liq_corrente is not None and liq_corrente >= rules.LIQUIDEZ_CORRENTE_MIN
+        cagr_r_ok = cagr_r is not None and cagr_r >= rules.CAGR_RECEITA_MIN
+        cagr_l_ok = cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN
+        payout_ok = payout_eff is not None and rules.PAYOUT_MIN <= payout_eff <= rules.PAYOUT_MAX
+
+    return {
+        "dl_pl_ok":               bool(dl_pl_ok),
+        "dl_ebitda_ok":           bool(dl_ebitda_ok),
+        "passivo_ativo_ok":       bool(passivo_ok),
+        "liquidez_corrente_ok":   bool(liq_corr_ok),
+        "margem_ebit_ok":         bool(m_ebit_ok),
+        "margem_liq_ok":          bool(m_liq_ok),
+        "roe_ok":                 bool(roe_ok),
+        "roic_ok":                bool(roic_ok),
+        "cagr_receita_ok":        bool(cagr_r_ok),
+        "cagr_lucro_ok":          bool(cagr_l_ok),
+        "payout_ok":              bool(payout_ok),
+        "dividendo_crescente_ok": bool(div_growing),
+        "liquidez_diaria_ok":     bool(liq_diaria is not None and liq_diaria >= rules.LIQUIDEZ_DIARIA_MIN),
+        "p_l_ok":                 bool(p_l_pos and p_l_eff <= rules.P_L_MAX),
+        "p_vp_ok":                bool(p_vp_pos and p_vp_eff <= rules.P_VP_MAX),
+        "graham_combo_ok":        bool(p_l_pos and p_vp_pos and (p_l_eff * p_vp_eff) <= rules.GRAHAM_COMBO),
+        "dy_ok":                  bool(dy_real is not None and dy_real >= rules.DIVIDEND_YIELD_MIN),
+        "abaixo_vpa":             bool(has_price and vpa_pos and price_now <= vpa_econ),
+        "abaixo_target_6pct":     bool(has_price and target_6 is not None and price_now <= target_6),
+        "abaixo_target_8pct":     bool(has_price and target_8 is not None and price_now <= target_8),
+        "accumulation_ok":        bool(accumulation_score is not None and accumulation_score >= rules.ACCUMULATION_SCORE_MIN),
+    }
+
+
+def _calc_buffett_moat_score(
+    indicators_raw: dict,
+    history: dict,
+    financials_hist: Optional[dict] = None,
+    archetype: str = "COMPOUNDERS_GERAL",
+) -> dict:
+    """Buffett Moat Score (0-10) adaptado por arquétipo setorial (Seção 3.2)."""
+    score = 0.0
     flags = {}
 
-    # Margem Bruta >= 40% (peso 2 — critério principal de pricing power)
     mb = indicators_raw.get("margem_bruta")
-    flags["moat_margem_bruta"] = mb is not None and mb >= 40
-    if flags["moat_margem_bruta"]: score += 2
-
-    # Margem Líquida >= 20% (Buffett — mais exigente que o limiar padrão de 10%)
     ml = indicators_raw.get("margem_liq")
-    flags["moat_margem_liquida"] = ml is not None and ml >= 20
-    if flags["moat_margem_liquida"]: score += 1
-
-    # ROE >= 20% (peso 2 — Buffett: eficiência na conversão de capital em lucro)
     roe = indicators_raw.get("roe")
-    flags["moat_roe"] = roe is not None and roe >= 20
-    if flags["moat_roe"]: score += 2
-
-    # ROIC >= 15% (Buffett — mais exigente que o limiar padrão de 10%)
     roic = indicators_raw.get("roic")
-    flags["moat_roic"] = roic is not None and roic >= 15
-    if flags["moat_roic"]: score += 1
-
-    # DL/PL <= 0.5 (empresas com moat real não precisam de muita dívida)
+    roa = indicators_raw.get("roa")
     dl_pl = indicators_raw.get("dl_pl")
-    flags["moat_baixa_divida"] = dl_pl is not None and dl_pl <= 0.5
-    if flags["moat_baixa_divida"]: score += 1
-
-    # CAGR Lucro 5a >= 10% (crescimento real acima da inflação)
+    dl_ebitda_real = indicators_raw.get("dl_ebitda_real")
+    pl_ativo = indicators_raw.get("pl_ativo")
+    vpa_pos = (indicators_raw.get("vpa") or 0.0) > 0
     cagr_l = indicators_raw.get("cagr_lucro")
-    flags["moat_lucro_crescendo"] = cagr_l is not None and cagr_l >= 10
-    if flags["moat_lucro_crescendo"]: score += 1
-
-    # CAGR Receita 5a >= 5% (crescimento consistente de receita)
     cagr_r = indicators_raw.get("cagr_receita")
-    flags["moat_receita_crescendo"] = cagr_r is not None and cagr_r >= 5
-    if flags["moat_receita_crescendo"]: score += 1
+    div_grow = bool(history.get("dividend_growing", False))
 
-    # Dividendo crescente (sinal de geração de caixa sustentável)
-    flags["moat_div_crescente"] = history.get("dividend_growing", False)
-    if flags["moat_div_crescente"]: score += 1
+    # Margem EBITDA saneada para concessões/transmissoras (ex.: TAEE11 / ISAE4)
+    m_ebitda_san = None
+    if financials_hist:
+        dre_tmp = financials_hist.get("dre") or {}
+        rec_t = _latest_dict_val(dre_tmp.get("receita_liquida"), prefer_ttm=True)
+        eb_t = _latest_dict_val(dre_tmp.get("ebitda_saneado"), prefer_ttm=True)
+        if eb_t is not None and rec_t is not None and rec_t > 0:
+            m_ebitda_san = (eb_t / rec_t) * 100.0
+
+    # 1. Pricing Power / Spread Setorial (peso 2)
+    if archetype == "FIN_BANCOS_SEG":
+        flags["moat_margem_bruta"] = bool(
+            (roa is not None and roa >= rules.BANK_MOAT_ROA_MIN)
+            or (roe is not None and roe >= 18.0 and (pl_ativo or 0.0) >= 0.07)
+        )
+    elif archetype == "FIN_FEE_HOLDING":
+        flags["moat_margem_bruta"] = bool(
+            (mb is not None and mb >= 40.0)
+            or (roe is not None and roe >= 25.0 and (pl_ativo or 0.0) >= 0.45)
+        )
+    elif archetype == "UTILITIES_CONCESSOES":
+        flags["moat_margem_bruta"] = bool(
+            (mb is not None and mb >= 35.0)
+            or (m_ebitda_san is not None and m_ebitda_san >= 45.0)
+        )
+    else:
+        flags["moat_margem_bruta"] = bool(mb is not None and mb >= 40.0)
+    if flags["moat_margem_bruta"]:
+        score += 2.0
+
+    # 2. Margem Líquida (peso 1)
+    if archetype == "FIN_BANCOS_SEG":
+        flags["moat_margem_liquida"] = bool(
+            (ml is not None and ml >= 15.0) or (roa is not None and roa >= 1.4)
+        )
+    elif archetype == "FIN_FEE_HOLDING":
+        flags["moat_margem_liquida"] = bool(
+            (ml is not None and ml >= 20.0) or ((ml is None or ml == 0.0) and roe is not None and roe >= 20.0)
+        )
+    else:
+        flags["moat_margem_liquida"] = bool(ml is not None and ml >= 20.0)
+    if flags["moat_margem_liquida"]:
+        score += 1.0
+
+    # 3. ROE >= 20% (peso 2 — em bancos e concessões reguladas, ROE >= 18% já reflete retorno de monopólio/escala)
+    if archetype in ("FIN_BANCOS_SEG", "UTILITIES_CONCESSOES"):
+        flags["moat_roe"] = bool(roe is not None and roe >= 18.0)
+    else:
+        flags["moat_roe"] = bool(roe is not None and roe >= 20.0)
+    if flags["moat_roe"]:
+        score += 2.0
+
+    # 4. ROIC / Eficiência de Ativos (peso 1)
+    if archetype == "FIN_BANCOS_SEG":
+        flags["moat_roic"] = bool((roa is not None and roa >= 1.5) or (roe is not None and roe >= 20.0))
+    elif archetype == "FIN_FEE_HOLDING":
+        flags["moat_roic"] = bool((roic is not None and roic >= 15.0) or (roe is not None and roe >= 22.0))
+    elif archetype == "UTILITIES_CONCESSOES":
+        flags["moat_roic"] = bool((roic is not None and roic >= 11.0) or (roe is not None and roe >= 18.0))
+    else:
+        flags["moat_roic"] = bool(roic is not None and roic >= 15.0)
+    if flags["moat_roic"]:
+        score += 1.0
+
+    # 5. Baixa Dívida / Solvência Conservadora (peso 1)
+    if archetype == "FIN_BANCOS_SEG":
+        flags["moat_baixa_divida"] = bool(vpa_pos and pl_ativo is not None and pl_ativo >= 0.08)
+    elif archetype == "FIN_FEE_HOLDING":
+        flags["moat_baixa_divida"] = bool(
+            vpa_pos and ((dl_pl is not None and dl_pl <= 0.5) or (dl_pl is None and (pl_ativo or 0.0) >= 0.50))
+        )
+    elif archetype == "UTILITIES_CONCESSOES":
+        flags["moat_baixa_divida"] = bool(
+            vpa_pos and (
+                (dl_pl is not None and dl_pl <= 1.0)
+                or (dl_ebitda_real is not None and dl_ebitda_real <= 3.0)
+            )
+        )
+    else:
+        flags["moat_baixa_divida"] = bool(vpa_pos and dl_pl is not None and dl_pl <= 0.5)
+    if flags["moat_baixa_divida"]:
+        score += 1.0
+
+    # 6. CAGR Lucro 5a >= 10% (peso 1)
+    flags["moat_lucro_crescendo"] = bool(cagr_l is not None and cagr_l >= 10.0)
+    if flags["moat_lucro_crescendo"]:
+        score += 1.0
+
+    # 7. CAGR Receita 5a >= 5% (peso 1)
+    if archetype in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING") and (cagr_r is None or cagr_r == 0.0):
+        flags["moat_receita_crescendo"] = bool((cagr_l is not None and cagr_l >= 8.0) or div_grow)
+    else:
+        flags["moat_receita_crescendo"] = bool(cagr_r is not None and cagr_r >= 5.0)
+    if flags["moat_receita_crescendo"]:
+        score += 1.0
+
+    # 8. Dividendo crescente (peso 1)
+    flags["moat_div_crescente"] = div_grow
+    if flags["moat_div_crescente"]:
+        score += 1.0
 
     # --- Modificadores de tendência (Fase 3) ---
-    # Aplicados sobre o score base dos 8 critérios acima.
-    # Lógica:
-    #   critério aprovado  + tendência CAINDO   → penalidade (moat erodindo silenciosamente)
-    #   critério reprovado + tendência CRESCENDO → bônus     (moat em construção)
-    #   ESTAVEL / INDEFINIDO                    → sem alteração
-    # MB, ROE e FCF recebem modificadores de tendência — os critérios centrais de Buffett.
-    # de pricing power e eficiência de capital que Buffett cita explicitamente.
     _tr = history.get("buffett_trends") or {}
-    _mb_trend  = _tr.get("margem_bruta_trend")
+    _mb_trend = _tr.get("margem_bruta_trend")
     _roe_trend = _tr.get("roe_trend")
 
-    # --- Tendências estendidas via financials_history (DRE até 10 anos) ---
-    _ext_anos         = []
-    _ext_mb_hist      = []
-    _ext_ml_hist      = []
-    _ext_roe_hist     = []
+    _ext_anos: List[str] = []
+    _ext_mb_hist: List[Optional[float]] = []
+    _ext_ml_hist: List[Optional[float]] = []
+    _ext_roe_hist: List[Optional[float]] = []
     _anos_disponiveis = 0
-    _trend_source     = "yfinance_4a"
+    _trend_source = "yfinance_4a"
     _resultado_nao_recorrente = False
 
     if financials_hist:
         _dre = financials_hist.get("dre", {})
         _ext_anos, _ext_mb_hist = _extract_dre_hist(_dre, "margem_bruta")
-        _ext_ml_hist  = _align_hist_to_anos(_dre, "margem_liquida", _ext_anos)
+        if not _ext_anos:
+            _ext_anos, _ = _extract_dre_hist(_dre, "roe")
+            _ext_mb_hist = _align_hist_to_anos(_dre, "margem_bruta", _ext_anos)
+        _ext_ml_hist = _align_hist_to_anos(_dre, "margem_liquida", _ext_anos)
         _ext_roe_hist = _align_hist_to_anos(_dre, "roe", _ext_anos)
         _anos_disponiveis = len(_ext_anos)
         if _anos_disponiveis >= 2:
-            _trend_source = f"hist_{_anos_disponiveis}a"
-            _mb_trend  = _calc_tendencia(_ext_mb_hist)   # substitui trend yfinance 4a
-            _roe_trend = _calc_tendencia(_ext_roe_hist)
+            _trend_source = "hist_%da" % _anos_disponiveis
+            if any(v is not None for v in _ext_mb_hist):
+                _mb_trend = _calc_tendencia(_ext_mb_hist)
+            if any(v is not None for v in _ext_roe_hist):
+                _roe_trend = _calc_tendencia(_ext_roe_hist)
 
-        # Detector de spike de ML: resultado possivelmente não recorrente
-        # Condição: último ML >= 1.8x a média dos 4 anos anteriores
+        # Detector de spike de ML (resultado possivelmente não recorrente)
         if len(_ext_ml_hist) >= 5 and _ext_ml_hist[0] is not None:
-            _prev_valid = [v for v in _ext_ml_hist[1:5] if v is not None]
+            _prev_valid = [v for v in _ext_ml_hist[1:5] if v is not None and v > 0]
             if len(_prev_valid) >= 3:
-                _ml_media_prev = sum(_prev_valid) / len(_prev_valid)
+                _ml_med_prev = float(statistics.median(_prev_valid))
                 _ml_ultimo = _ext_ml_hist[0]
-                if _ml_media_prev > 0 and (_ml_ultimo / _ml_media_prev) >= 1.8:
+                if _ml_med_prev > 0 and (_ml_ultimo / _ml_med_prev) >= rules.RNR_SPIKE_Y0_MULT:
                     _resultado_nao_recorrente = True
 
-    if _mb_trend == "CAINDO":
-        score += rules.MOAT_TREND_PENALTY
-    elif _mb_trend == "CRESCENDO" and not flags["moat_margem_bruta"]:
-        score += rules.MOAT_TREND_BONUS
+    if archetype not in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
+        if _mb_trend == "CAINDO":
+            score += rules.MOAT_TREND_PENALTY
+        elif _mb_trend == "CRESCENDO" and not flags["moat_margem_bruta"]:
+            score += rules.MOAT_TREND_BONUS
 
     if _roe_trend == "CAINDO":
         score += rules.MOAT_TREND_PENALTY
     elif _roe_trend == "CRESCENDO" and not flags["moat_roe"]:
         score += rules.MOAT_TREND_BONUS
 
-    # FCF trend modifier — mesmo padrão de MB e ROE (Buffett: FCF em queda = moat erodindo)
     _fcf_trend = _tr.get("fcf_trend")
-    _fcf_cf    = history.get("buffett_cashflow") or {}
-    _fcf_pos   = _fcf_cf.get("fcf_positivo")  # None = dado ausente
-    if _fcf_trend == "CAINDO":
-        score += rules.MOAT_TREND_PENALTY
-    elif _fcf_trend == "CRESCENDO" and _fcf_pos is False:  # bônus só quando explicitamente negativo
-        score += rules.MOAT_TREND_BONUS
+    _fcf_cf = history.get("buffett_cashflow") or {}
+    _fcf_pos = _fcf_cf.get("fcf_positivo")
+    if archetype != "FIN_BANCOS_SEG":
+        if _fcf_trend == "CAINDO":
+            score += rules.MOAT_TREND_PENALTY
+        elif _fcf_trend == "CRESCENDO" and _fcf_pos is False:
+            score += rules.MOAT_TREND_BONUS
 
-    score = round(max(0, min(10, score)), 1)  # garante bounds [0, 10]
+    score = round(max(0.0, min(10.0, score)), 1)
 
-    # --- Critérios de Fluxo de Caixa (Fase 2) — informacionais, não afetam o score ---
     cf = history.get("buffett_cashflow") or {}
-    flags["cashflow_available"]        = cf.get("cashflow_available", False)
-    flags["moat_fcf_positivo"]         = cf.get("fcf_positivo", False)
-    flags["moat_fcf_quality"]          = cf.get("fcf_quality_ok", False)
-    flags["moat_capex_moat"]           = cf.get("capex_moat_ok", False)
-    flags["moat_owner_earnings_ok"]    = cf.get("owner_earnings_positivo", False)
+    flags["cashflow_available"]     = cf.get("cashflow_available", False)
+    flags["moat_fcf_positivo"]      = bool(cf.get("fcf_positivo")) if cf.get("fcf_positivo") is not None else False
+    flags["moat_fcf_quality"]       = cf.get("fcf_quality_ok", False)
+    flags["moat_capex_moat"]        = cf.get("capex_moat_ok", False)
+    flags["moat_owner_earnings_ok"] = bool(cf.get("owner_earnings_positivo")) if cf.get("owner_earnings_positivo") is not None else False
 
-    # --- Tendências Históricas (Fase 3) — informacionais, não afetam o score ---
     tr = history.get("buffett_trends") or {}
-    flags["trends_available"]          = tr.get("trends_available", False)
-    flags["moat_mb_trend"]             = _mb_trend
-    flags["moat_ml_trend"]             = tr.get("margem_liquida_trend")
-    flags["moat_roe_trend"]            = _roe_trend
-    flags["moat_fcf_trend"]            = tr.get("fcf_trend")
-    flags["moat_divida_trend"]         = tr.get("divida_trend")
-    flags["moat_capex_rec_trend"]      = tr.get("capex_receita_trend")
-    flags["moat_sga_trend"]            = tr.get("sga_receita_trend")
+    flags["trends_available"]   = tr.get("trends_available", False) or (_anos_disponiveis >= 2)
+    flags["moat_mb_trend"]      = _mb_trend
+    flags["moat_ml_trend"]      = tr.get("margem_liquida_trend")
+    flags["moat_roe_trend"]     = _roe_trend
+    flags["moat_fcf_trend"]     = tr.get("fcf_trend")
+    flags["moat_divida_trend"]  = tr.get("divida_trend")
+    flags["moat_capex_rec_trend"] = tr.get("capex_receita_trend")
+    flags["moat_sga_trend"]     = tr.get("sga_receita_trend")
 
     if score >= 7:
         label = "FORTE"
@@ -294,128 +633,149 @@ def _calc_buffett_moat_score(indicators_raw: dict, history: dict, financials_his
     else:
         label = "FRACO"
 
-    _data_confidence_low = (
-        label == "FORTE" and 0 < _anos_disponiveis < 6
-    )
+    _data_confidence_low = (label == "FORTE" and 0 < _anos_disponiveis < 6)
 
     moat_indicators = {
-        "margem_bruta":  indicators_raw.get("margem_bruta"),
-        "margem_liq":    indicators_raw.get("margem_liq"),
-        "roe":           indicators_raw.get("roe"),
-        "roic":          indicators_raw.get("roic"),
-        "dl_pl":         indicators_raw.get("dl_pl"),
-        "cagr_lucro":    indicators_raw.get("cagr_lucro"),
-        "cagr_receita":  indicators_raw.get("cagr_receita"),
+        "margem_bruta": indicators_raw.get("margem_bruta"),
+        "margem_liq":   indicators_raw.get("margem_liq"),
+        "roe":          indicators_raw.get("roe"),
+        "roic":         indicators_raw.get("roic"),
+        "roa":          indicators_raw.get("roa"),
+        "dl_pl":        indicators_raw.get("dl_pl"),
+        "cagr_lucro":   indicators_raw.get("cagr_lucro"),
+        "cagr_receita": indicators_raw.get("cagr_receita"),
     }
 
     cashflow_values = {
-        "fcf":              cf.get("fcf"),
-        "owner_earnings":   cf.get("owner_earnings"),
-        "net_income_cf":    cf.get("net_income_cf"),
-        "fcf_lucro_ratio":  cf.get("fcf_lucro_ratio"),
+        "fcf":               cf.get("fcf"),
+        "owner_earnings":    cf.get("owner_earnings"),
+        "net_income_cf":     cf.get("net_income_cf"),
+        "fcf_lucro_ratio":   cf.get("fcf_lucro_ratio"),
         "capex_lucro_ratio": cf.get("capex_lucro_ratio"),
-        "capex":            cf.get("capex"),
-        "da":               cf.get("da"),
+        "capex":             cf.get("capex"),
+        "da":                cf.get("da"),
     }
 
     trends_values = {
-        "trends_available":      tr.get("trends_available", False),
-        "anos":                  tr.get("anos"),
-        "margem_bruta_hist":     tr.get("margem_bruta_hist"),
-        "margem_bruta_trend":    tr.get("margem_bruta_trend"),
-        "margem_liquida_hist":   tr.get("margem_liquida_hist"),
-        "margem_liquida_trend":  tr.get("margem_liquida_trend"),
-        "roe_hist":              tr.get("roe_hist"),
-        "roe_trend":             tr.get("roe_trend"),
-        "fcf_hist":              tr.get("fcf_hist"),
-        "fcf_trend":             tr.get("fcf_trend"),
-        "divida_liq_hist":       tr.get("divida_liq_hist"),
-        "divida_trend":          tr.get("divida_trend"),
-        "capex_receita_hist":    tr.get("capex_receita_hist"),
-        "capex_receita_trend":   tr.get("capex_receita_trend"),
-        "sga_receita_hist":      tr.get("sga_receita_hist"),
-        "sga_receita_trend":     tr.get("sga_receita_trend"),
-        # Séries estendidas via financials_history (até 10 anos, StatusInvest)
+        "trends_available":        bool(flags["trends_available"]),
+        "anos":                    tr.get("anos"),
+        "margem_bruta_hist":       tr.get("margem_bruta_hist"),
+        "margem_bruta_trend":      tr.get("margem_bruta_trend"),
+        "margem_liquida_hist":     tr.get("margem_liquida_hist"),
+        "margem_liquida_trend":    tr.get("margem_liquida_trend"),
+        "roe_hist":                tr.get("roe_hist"),
+        "roe_trend":               tr.get("roe_trend"),
+        "fcf_hist":                tr.get("fcf_hist"),
+        "fcf_trend":               tr.get("fcf_trend"),
+        "divida_liq_hist":         tr.get("divida_liq_hist"),
+        "divida_trend":            tr.get("divida_trend"),
+        "capex_receita_hist":      tr.get("capex_receita_hist"),
+        "capex_receita_trend":     tr.get("capex_receita_trend"),
+        "sga_receita_hist":        tr.get("sga_receita_hist"),
+        "sga_receita_trend":       tr.get("sga_receita_trend"),
         "ext_anos":                _ext_anos,
         "ext_margem_bruta_hist":   _ext_mb_hist,
-        "ext_margem_bruta_trend":  _calc_tendencia(_ext_mb_hist)  if len(_ext_mb_hist)  >= 2 else None,
+        "ext_margem_bruta_trend":  _calc_tendencia(_ext_mb_hist) if len(_ext_mb_hist) >= 2 else None,
         "ext_margem_liquida_hist": _ext_ml_hist,
-        "ext_margem_liquida_trend":_calc_tendencia(_ext_ml_hist)  if len(_ext_ml_hist)  >= 2 else None,
+        "ext_margem_liquida_trend": _calc_tendencia(_ext_ml_hist) if len(_ext_ml_hist) >= 2 else None,
         "ext_roe_hist":            _ext_roe_hist,
         "ext_roe_trend":           _calc_tendencia(_ext_roe_hist) if len(_ext_roe_hist) >= 2 else None,
         "resultado_nao_recorrente": _resultado_nao_recorrente,
     }
 
     return {
-        "score":                  score,
-        "score_max":              10,
-        "label":                  label,
-        "anos_hist_disponiveis":  _anos_disponiveis,
-        "data_confidence_low":    _data_confidence_low,
-        "trend_source":           _trend_source,
-        "flags":                  flags,
-        "cashflow_values":        cashflow_values,
-        "trends_values":          trends_values,
-        "moat_indicators":        moat_indicators,
+        "score":                 score,
+        "score_max":             10,
+        "label":                 label,
+        "anos_hist_disponiveis": _anos_disponiveis,
+        "data_confidence_low":   _data_confidence_low,
+        "trend_source":          _trend_source,
+        "flags":                 flags,
+        "cashflow_values":       cashflow_values,
+        "trends_values":         trends_values,
+        "moat_indicators":       moat_indicators,
     }
 
 
-def _calc_piotroski(indicators: dict, history: dict) -> dict:
-    """
-    Piotroski F-Score adaptado (9 pontos) com os dados disponíveis.
-
-    Profitabilidade (3 sinais):
-      P1 — Lucro Líquido positivo no ano mais recente
-      P2 — Margem EBIT > 0  (proxy de CF Operacional positivo)
-      P3 — Lucro crescendo  (ano mais recente > ano anterior)
-
-    Alavancagem / Liquidez (3 sinais):
-      P4 — DL/PL <= 0.5  (alavancagem conservadora; metade do limite do filtro principal)
-      P5 — Liq. Corrente >= 1.5  (cobertura de curto prazo sólida)
-      P6 — Passivo/Ativo <= 0.4  (balanço conservador)
-
-    Eficiência / Qualidade (3 sinais):
-      P7 — CAGR Lucro > CAGR Receita  (margens se expandindo)
-      P8 — CAGR Receita > 0  (crescimento real de receita)
-      P9 — ROE >= 15%  (rentabilidade forte, acima do mínimo básico de 10%)
-
-    Score: 0–9 pontos
-      >= 7 → FORTE    (empresa financeiramente saudável)
-       4–6 → MODERADO
-      <= 3 → FRACO
-    """
+def _calc_piotroski(
+    indicators: dict,
+    history: dict,
+    archetype: str = "COMPOUNDERS_GERAL",
+    financials_hist: Optional[dict] = None,
+) -> dict:
+    """Piotroski F-Score adaptado (9 pontos) por arquétipo setorial (Seção 3.2)."""
     net_income_per_year = history.get("net_income_per_year", {})
     years_sorted = sorted(net_income_per_year.keys())
 
     latest_income = net_income_per_year.get(years_sorted[-1]) if len(years_sorted) >= 1 else None
-    prior_income  = net_income_per_year.get(years_sorted[-2]) if len(years_sorted) >= 2 else None
+    prior_income = net_income_per_year.get(years_sorted[-2]) if len(years_sorted) >= 2 else None
 
-    dl_pl        = indicators.get("dl_pl")
+    dl_pl = indicators.get("dl_pl")
+    dl_ebitda_real = indicators.get("dl_ebitda_real")
     passivo_ativo = indicators.get("passivo_ativo")
     liq_corrente = indicators.get("liquidez_corrente")
-    m_ebit       = indicators.get("margem_ebit")
-    roe          = indicators.get("roe")
-    cagr_r       = indicators.get("cagr_receita")
-    cagr_l       = indicators.get("cagr_lucro")
+    pl_ativo = indicators.get("pl_ativo")
+    vpa_pos = (indicators.get("vpa") or 0.0) > 0
+    m_ebit = indicators.get("margem_ebit")
+    roe = indicators.get("roe")
+    roa = indicators.get("roa")
+    cagr_r = indicators.get("cagr_receita")
+    cagr_l = indicators.get("cagr_lucro")
 
-    # --- Profitabilidade ---
-    p1 = latest_income is not None and latest_income > 0
-    p2 = m_ebit is not None and m_ebit > 0
-    p3 = (latest_income is not None and prior_income is not None
-          and latest_income > prior_income)
+    dre = (financials_hist or {}).get("dre") or {}
 
-    # --- Alavancagem / Liquidez ---
-    p4 = dl_pl is not None and dl_pl <= rules.PIOTROSKI_DL_PL_CONSERVADOR
-    p5 = liq_corrente is not None and liq_corrente >= rules.PIOTROSKI_LIQ_CORRENTE_MIN
-    p6 = passivo_ativo is not None and passivo_ativo <= rules.PIOTROSKI_PASSIVO_ATIVO_MAX
+    # --- Profitabilidade (P1, P2, P3) ---
+    p1 = bool(latest_income is not None and latest_income > 0)
+    if archetype in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
+        p2 = bool(roe is not None and roe > 0)
+    else:
+        p2 = bool(m_ebit is not None and m_ebit > 0)
+    p3 = bool(latest_income is not None and prior_income is not None and latest_income > prior_income)
 
-    # --- Eficiência / Qualidade ---
-    p7 = (cagr_l is not None and cagr_r is not None and cagr_l > cagr_r)
-    p8 = cagr_r is not None and cagr_r > 0
-    p9 = roe is not None and roe >= rules.PIOTROSKI_ROE_FORTE
+    # --- Alavancagem / Liquidez (P4, P5, P6) ---
+    if archetype == "FIN_BANCOS_SEG":
+        p4 = bool(vpa_pos and pl_ativo is not None and pl_ativo >= 0.07)
+        p5 = bool((roa is not None and roa >= rules.BANK_ROA_MIN) or (roe is not None and roe >= 15.0))
+        p6 = bool(vpa_pos and roe is not None and roe >= 12.0)
+    elif archetype == "FIN_FEE_HOLDING":
+        p4 = bool(vpa_pos and ((dl_pl is not None and dl_pl <= 0.5) or (dl_pl is None and (pl_ativo or 0.0) >= 0.45)))
+        p5 = bool((liq_corrente is not None and liq_corrente >= 1.2) or ((pl_ativo or 0.0) >= 0.45))
+        p6 = bool((passivo_ativo is not None and passivo_ativo <= 0.60) or ((pl_ativo or 0.0) >= 0.40))
+    elif archetype == "UTILITIES_CONCESSOES":
+        p4 = bool(
+            vpa_pos and (
+                (dl_ebitda_real is not None and dl_ebitda_real <= 3.5)
+                or (dl_pl is not None and dl_pl <= 1.5)
+            )
+        )
+        p5 = bool(liq_corrente is not None and liq_corrente >= 1.0)
+        p6 = bool(passivo_ativo is not None and passivo_ativo <= 0.75)
+    else:
+        p4 = bool(vpa_pos and dl_pl is not None and dl_pl <= rules.PIOTROSKI_DL_PL_CONSERVADOR)
+        p5 = bool(liq_corrente is not None and liq_corrente >= rules.PIOTROSKI_LIQ_CORRENTE_MIN)
+        p6 = bool(passivo_ativo is not None and passivo_ativo <= rules.PIOTROSKI_PASSIVO_ATIVO_MAX)
+
+    # --- Eficiência / Qualidade (P7, P8, P9) ---
+    if archetype in ("FIN_BANCOS_SEG", "FIN_FEE_HOLDING"):
+        roe_map = dre.get("roe") or {}
+        yr_roe = sorted([k for k in roe_map.keys() if str(k).isdigit()], reverse=True)
+        roe_curr = _safe_float(roe_map.get("ttm")) or roe
+        prior_roes = [_safe_float(roe_map.get(y)) for y in yr_roe[1:5]]
+        clean_roes = [r for r in prior_roes if r is not None and r > 0]
+        roe_med = float(statistics.median(clean_roes)) if clean_roes else None
+        p7 = bool(
+            (roe_curr is not None and roe_med is not None and roe_curr >= 0.90 * roe_med)
+            or (cagr_l is not None and cagr_r is not None and cagr_l > cagr_r)
+            or (cagr_l is not None and cagr_l >= 10.0)
+        )
+        p8 = bool((cagr_r is not None and cagr_r > 0) or (cagr_l is not None and cagr_l > 0))
+    else:
+        p7 = bool(cagr_l is not None and cagr_r is not None and cagr_l > cagr_r)
+        p8 = bool(cagr_r is not None and cagr_r > 0)
+
+    p9 = bool(roe is not None and roe >= rules.PIOTROSKI_ROE_FORTE)
 
     score = sum([p1, p2, p3, p4, p5, p6, p7, p8, p9])
-
     if score >= rules.PIOTROSKI_STRONG_MIN:
         label = "FORTE"
     elif score >= rules.PIOTROSKI_MODERATE_MIN:
@@ -428,33 +788,26 @@ def _calc_piotroski(indicators: dict, history: dict) -> dict:
         "score_max": 9,
         "label":     label,
         "flags": {
-            "p1_lucro_positivo":      p1,
-            "p2_ebit_positivo":       p2,
-            "p3_lucro_crescendo":     p3,
-            "p4_baixa_alavancagem":   p4,
-            "p5_liq_corrente":        p5,
-            "p6_passivo_ativo":       p6,
-            "p7_margens_expandindo":  p7,
-            "p8_receita_crescendo":   p8,
-            "p9_roe_forte":           p9,
+            "p1_lucro_positivo":     p1,
+            "p2_ebit_positivo":      p2,
+            "p3_lucro_crescendo":    p3,
+            "p4_baixa_alavancagem":  p4,
+            "p5_liq_corrente":       p5,
+            "p6_passivo_ativo":      p6,
+            "p7_margens_expandindo": p7,
+            "p8_receita_crescendo":  p8,
+            "p9_roe_forte":          p9,
         },
     }
 
 
 def _calc_dcf(price_now, p_l, cagr_lucro, fcf_lucro_ratio, moat_label):
-    """
-    DCF 2-stage Buffett. Taxa de desconto: 10% (mínimo Buffett, independe da Selic).
-    Base: LPA = preço / P·L.
-    FCF quality penaliza o crescimento (não escala a base — evita distorção em FCF baixo).
-    """
+    """Compatibilidade legada p/ registros sem fair_value_band."""
     if not price_now or not p_l or p_l <= 0:
         return None
     lpa = price_now / p_l
     if lpa <= 0:
         return None
-
-    # Penalidade de crescimento por qualidade FCF:
-    #   >= 0.8 → pleno  |  0–0.8 → escala linear 0.5..1.0  |  < 0 → 50%
     if fcf_lucro_ratio is None:
         fcf_penalty = 0.75
     elif fcf_lucro_ratio < 0:
@@ -465,31 +818,27 @@ def _calc_dcf(price_now, p_l, cagr_lucro, fcf_lucro_ratio, moat_label):
         fcf_penalty = 0.50 + 0.50 * (fcf_lucro_ratio / 0.8)
 
     moat_cap = {
-        'FORTE':    rules.DCF_MOAT_CAP_FORTE,
-        'MODERADO': rules.DCF_MOAT_CAP_MODERADO,
-        'FRACO':    rules.DCF_MOAT_CAP_FRACO,
+        "FORTE":    rules.DCF_MOAT_CAP_FORTE,
+        "MODERADO": rules.DCF_MOAT_CAP_MODERADO,
+        "FRACO":    rules.DCF_MOAT_CAP_FRACO,
     }
     cagr_raw = (cagr_lucro / 100.0) if cagr_lucro is not None else 0.03
     g1_base = min(max(cagr_raw, 0.0), moat_cap.get(moat_label, rules.DCF_MOAT_CAP_FRACO))
     g1 = g1_base * fcf_penalty
     g2 = g1 * 0.5
-
-    r  = rules.DCF_DISCOUNT_RATE
+    r = rules.DCF_DISCOUNT_RATE
     gT = rules.DCF_TERMINAL_GROWTH
-    n  = rules.DCF_PROJECTION_YEARS
+    n = rules.DCF_PROJECTION_YEARS
 
     iv = 0.0
     cf = lpa
     for t in range(1, n + 1):
-        g  = g1 if t <= n // 2 else g2
+        g = g1 if t <= n // 2 else g2
         cf = cf * (1.0 + g)
         iv += cf / (1.0 + r) ** t
-
-    tv  = cf * (1.0 + gT) / (r - gT)
+    tv = cf * (1.0 + gT) / (r - gT)
     iv += tv / (1.0 + r) ** n
-
     mos = (iv - price_now) / iv * 100.0 if iv > 0 else None
-
     return {
         "intrinsic_value":  round(iv, 2),
         "margin_of_safety": round(mos, 1) if mos is not None else None,
@@ -500,35 +849,210 @@ def _calc_dcf(price_now, p_l, cagr_lucro, fcf_lucro_ratio, moat_label):
     }
 
 
-def calculate(ticker: str, force: bool = False) -> Optional[dict]:
-    """
-    Calcula o valuation completo de um ticker.
-    Retorna o dict de valuation ou None se dados insuficientes.
+def _get_financials_with_sibling(ticker: str, all_fin_cache: Optional[dict] = None) -> Optional[dict]:
+    """Busca demonstrativos consolidados do ticker ou da classe irmã do mesmo emissor (`ticker[:4]`)."""
+    direct = all_fin_cache.get(ticker.upper()) if all_fin_cache is not None else repo.get_financials(ticker)
+    if direct is not None:
+        return direct
+    prefix = ticker.upper()[:4]
+    fin_map = all_fin_cache if all_fin_cache is not None else repo.get_all_financials()
+    for k, v in fin_map.items():
+        if k[:4] == prefix and v is not None:
+            return v
+    return None
 
-    force=True: ignora os filtros de pré-qualificação (usado para ativos
-    da carteira que não passaram no screening, mas precisam de análise).
-    O resultado terá "fora_criterios_pre": True nesses casos.
+
+def _get_macro_context() -> dict:
+    mkt = repo.get_market_data() or {}
+    macro = mkt.get("macro")
+    if isinstance(macro, dict) and macro.get("rf_ntnb_real"):
+        return macro
+    saved = repo.get_macro_context()
+    if isinstance(saved, dict) and saved.get("rf_ntnb_real"):
+        return saved
+    return valuation_engines.default_macro_context()
+
+
+def refresh_live_valuation_metrics(
+    val: dict,
+    price_now: Optional[float],
+    archetype_medians: Optional[Dict[str, float]] = None,
+) -> dict:
+    """Recalcula em memória (< 0,2 ms, sem I/O e sem mutar `val`) todas as métricas
+    derivadas de preço: `dy_real`, `dy_12m`, `zone`, `p_now_p_min`, `gain_pct_to_target`,
+    os 7 flags de preço/valuation do `weighted_score`, `dcf.margin_of_safety`,
+    `reverse_dcf` e `convergence`.
+    """
+    out = copy.deepcopy(val)
+    if not price_now or price_now <= 0:
+        return out
+
+    p_live = round(float(price_now), 2)
+    out["price_now"] = p_live
+
+    target_6 = _safe_float(out.get("price_target_6pct"))
+    target_8 = _safe_float(out.get("price_target_8pct"))
+    target_5 = _safe_float(out.get("price_target_5pct"))
+    price_min = _safe_float(out.get("price_min_6m"))
+
+    div_sust = _safe_float(out.get("dividend_sustainable"))
+    avg_div = _safe_float(out.get("avg_dividends_5y"), 0.0) or 0.0
+    div_ref = div_sust if div_sust is not None else avg_div
+    div_12m = _safe_float(out.get("dividends_sum_12m"))
+
+    dy_real = round((div_ref / p_live) * 100.0, 2) if (div_ref and div_ref > 0) else None
+    dy_12m = round((div_12m / p_live) * 100.0, 2) if (div_12m and div_12m > 0) else out.get("dy_12m")
+    p_now_p_min = round(p_live / price_min, 4) if (price_min and price_min > 0) else None
+    gain_pct = round(((target_6 - p_live) / p_live) * 100.0, 2) if target_6 else None
+    zone = _calc_zone(p_live, target_6 or 0.0, target_8 or 0.0, target_5 or 0.0)
+
+    out["dy_real"] = dy_real
+    if dy_12m is not None:
+        out["dy_12m"] = dy_12m
+    out["p_now_p_min"] = p_now_p_min
+    out["gain_pct_to_target"] = gain_pct
+    out["zone"] = zone
+
+    archetype = out.get("archetype") or "COMPOUNDERS_GERAL"
+    inds = out.get("indicators") or {}
+    fvb = out.get("fair_value_band") or {}
+    dcf = out.get("dcf")
+
+    lpa_econ = _safe_float(inds.get("lpa_econ"))
+    if lpa_econ is None and dcf:
+        lpa_econ = _safe_float(dcf.get("lpa"))
+    vpa_econ = _safe_float(inds.get("vpa_econ"))
+    if vpa_econ is None:
+        vpa_econ = _safe_float(inds.get("vpa"))
+    lpa_rec = _safe_float((dcf or {}).get("lpa_recorrente"), lpa_econ)
+
+    # Atualiza flags e weighted_score se a estrutura de 21 flags estiver presente
+    if isinstance(out.get("flags"), dict) and out.get("flags"):
+        old_flags = out["flags"]
+        new_flags = _evaluate_criteria_flags(
+            archetype=archetype,
+            price_now=p_live,
+            target_6=target_6,
+            target_8=target_8,
+            dy_real=dy_real,
+            lpa_econ=lpa_econ,
+            vpa_econ=vpa_econ,
+            p_l_fallback=_safe_float(inds.get("p_l")),
+            p_vp_fallback=_safe_float(inds.get("p_vp")),
+            dl_pl=_safe_float(inds.get("dl_pl")),
+            dl_ebitda_real=_safe_float(inds.get("dl_ebitda_real"), _safe_float(inds.get("dl_ebitda"))),
+            passivo_ativo=_safe_float(inds.get("passivo_ativo")),
+            liq_corrente=_safe_float(inds.get("liquidez_corrente")),
+            pl_ativo=_safe_float(inds.get("pl_ativo")),
+            m_ebit=_safe_float(inds.get("margem_ebit")),
+            m_liq=_safe_float(inds.get("margem_liq")),
+            roe=_safe_float(inds.get("roe")),
+            roic=_safe_float(inds.get("roic")),
+            roa=_safe_float(inds.get("roa")),
+            cagr_r=_safe_float(inds.get("cagr_receita")),
+            cagr_l=_safe_float(inds.get("cagr_lucro")),
+            payout_eff=_safe_float(out.get("payout_efetivo"), _safe_float(out.get("payout"))),
+            div_growing=bool(old_flags.get("dividendo_crescente_ok")),
+            liq_diaria=(_safe_float(inds.get("liquidez_diaria_milhoes")) or 0.0) * 1_000_000.0
+            if inds.get("liquidez_diaria_milhoes") is not None
+            else (rules.LIQUIDEZ_DIARIA_MIN if old_flags.get("liquidez_diaria_ok") else 0.0),
+            accumulation_score=_safe_float(out.get("accumulation_score")),
+        )
+        out["flags"] = new_flags
+        out["rank"] = sum(1 for v in new_flags.values() if v)
+        out["rank_max"] = len(new_flags)
+        out["weighted_score"] = _calc_weighted_score(new_flags)
+
+        if lpa_econ and lpa_econ != 0:
+            inds["p_l_live"] = round(p_live / lpa_econ, 2)
+        if vpa_econ and vpa_econ != 0:
+            inds["p_vp_live"] = round(p_live / vpa_econ, 2)
+
+    # Atualiza Margin of Safety ao vivo sobre `intrinsic_value` (invariante a preço!)
+    iv_base = _safe_float(fvb.get("base"))
+    if iv_base is None and isinstance(dcf, dict):
+        iv_base = _safe_float(dcf.get("intrinsic_value"))
+
+    mos = round(((iv_base - p_live) / iv_base) * 100.0, 1) if (iv_base and iv_base > 0) else None
+    if isinstance(dcf, dict):
+        dcf["margin_of_safety"] = mos
+
+    # Atualiza Reverse DCF e Índice de Convergência ao vivo se houver metadados da ponte
+    bridge_meta = fvb.get("bridge")
+    if isinstance(bridge_meta, dict):
+        ke_real = (_safe_float(fvb.get("ke_real_pct"), 10.5) or 10.5) / 100.0
+        wacc_real = (_safe_float(fvb.get("wacc_real_pct")) or (ke_real * 100.0)) / 100.0
+        ipca_12m = _safe_float(fvb.get("ipca_12m"), rules.MACRO_IPCA_EXP_DEFAULT) or 0.0425
+        roe_nom = _safe_float(inds.get("roe"))
+        roic_nom = _safe_float(inds.get("roic"))
+        roe_real = valuation_engines.fisher_real(roe_nom / 100.0, ipca_12m) if roe_nom is not None else None
+        roic_real = valuation_engines.fisher_real(roic_nom / 100.0, ipca_12m) if roic_nom is not None else None
+        r_reinv = roic_real if (roic_real is not None and roic_real > 0) else (roe_real if roe_real is not None else 0.10)
+
+        moat_lbl = ((out.get("buffett_moat") or {}).get("label")) or "FRACO"
+        moat_cap = rules.DCF_REAL_MOAT_CAP.get(moat_lbl, 0.030)
+        cagr_bench_real = _safe_float(fvb.get("cagr_bench_real"))
+        e_cycle_real = _safe_float(fvb.get("e_cycle_real"))
+
+        rdcf = valuation_engines.calc_reverse_dcf(
+            price_now=p_live,
+            lpa_rec=lpa_rec,
+            ke_real=ke_real,
+            wacc_real=wacc_real,
+            r_reinv_real=r_reinv,
+            bridge=bridge_meta,
+            cagr_bench_real=cagr_bench_real,
+            moat_cap_real=moat_cap,
+            archetype=archetype,
+            e_cycle_real=e_cycle_real,
+        )
+        out["reverse_dcf"] = rdcf
+
+        med_mult = (archetype_medians or {}).get(archetype)
+        out["convergence"] = valuation_engines.calc_convergence_index(
+            archetype=archetype,
+            price_now=p_live,
+            price_target_6pct=target_6,
+            margin_of_safety=mos,
+            reverse_dcf=rdcf,
+            ke_real=ke_real,
+            wacc_real=wacc_real,
+            roic_real=roic_real,
+            roe_real=roe_real,
+            lpa_rec=lpa_rec,
+            vpa_econ=vpa_econ,
+            bridge=bridge_meta,
+            archetype_median_mult=med_mult,
+        )
+
+    return out
+
+
+def calculate(
+    ticker: str,
+    force: bool = False,
+    sectors_cache: Optional[dict] = None,
+    all_inds_cache: Optional[List[dict]] = None,
+    all_fin_cache: Optional[dict] = None,
+    macro_ctx: Optional[dict] = None,
+) -> Optional[dict]:
+    """
+    Calcula o valuation completo de um ticker em moeda real constante.
+    Retorna o dict de valuation ou None se dados insuficientes.
     """
     ticker = ticker.upper()
 
-    # --- Fontes de dados ---
-    indicators      = repo.get_indicators_by_ticker(ticker)
-    history         = repo.get_history(ticker)
-    price_now       = repo.get_price(ticker)
-    financials_hist = repo.get_financials(ticker)   # DRE 10 anos (StatusInvest); None se indisponível
+    indicators = repo.get_indicators_by_ticker(ticker) if all_inds_cache is None else next(
+        (i for i in all_inds_cache if (i.get("ticker") or "").upper() == ticker), None
+    )
+    history = repo.get_history(ticker)
+    price_now = repo.get_price(ticker)
+    financials_hist = _get_financials_with_sibling(ticker, all_fin_cache=all_fin_cache)
 
-    if indicators is None:
+    if indicators is None or history is None:
         return None
-    if history is None:
-        return None
-    # price_now é opcional: sem ele calcula targets mas não zona/rank por preço
 
-    # --- Filtros obrigatórios (pré-qualificação) ---
-    # Só calcula valuation para tickers que atendam os critérios mínimos:
-    #   1. Pagou dividendos em todos os últimos 5 anos
-    #   2. Teve lucro líquido positivo em todos os últimos 5 anos
-    #   3. Liquidez diária mínima de R$200k (dado do all_indicators.json)
-    #   4. P/L positivo (P/L negativo indica prejuízo no período)
+    # --- Pré-qualificação ---
     pre_qual_failed = []
     if not history.get("paid_dividends_5_years", False):
         pre_qual_failed.append("dividendos_5_anos")
@@ -538,182 +1062,321 @@ def calculate(ticker: str, force: bool = False) -> Optional[dict]:
         pre_qual_failed.append("lucro_5_anos")
         if not force:
             return None
-    liq_diaria_raw = _safe_float(indicators.get("liquidezmediadiaria"), 0)
+    liq_diaria_raw = _safe_float(indicators.get("liquidezmediadiaria"), 0.0) or 0.0
     if liq_diaria_raw < rules.LIQUIDEZ_DIARIA_MIN:
         pre_qual_failed.append("liquidez_diaria")
         if not force:
             return None
     p_l_raw = _safe_float(indicators.get("p_l"))
-    if p_l_raw is None or p_l_raw <= 0:
+    lpa_ind_raw = _safe_float(indicators.get("lpa"))
+    if (p_l_raw is None or p_l_raw <= 0) and (lpa_ind_raw is None or lpa_ind_raw <= 0):
         pre_qual_failed.append("p_l_positivo")
         if not force:
             return None
+
+    sectors_map = sectors_cache if sectors_cache is not None else repo.get_all_sectors()
+    sec_info = _lookup_sector(ticker, sectors_map)
+    sector = sec_info.get("setor", "-")
+    segment = sec_info.get("segmento", "-")
+    is_best = _is_best_barsi(sec_info)
+
+    archetype = classify_sector_archetype(sec_info, indicators, financials_hist)
+    macro = macro_ctx if macro_ctx is not None else _get_macro_context()
+
+    # Quantidade de classes listadas do mesmo emissor (`ticker[:4]`) para k_charter
+    inds_list = all_inds_cache if all_inds_cache is not None else repo.get_all_indicators()
+    prefix = ticker[:4]
+    issuer_class_count = sum(1 for item in inds_list if (item.get("ticker") or "").upper()[:4] == prefix)
+    issuer_class_count = max(1, issuer_class_count)
+
+    # --- Ponte EV -> Equity Controlador -> Ação/Unit ---
+    bridge = valuation_engines.compute_equity_bridge(
+        ticker=ticker,
+        indicators=indicators,
+        financials_hist=financials_hist,
+        issuer_class_count=issuer_class_count,
+    )
+    lpa_econ = bridge["lpa_econ"]
+    vpa_econ = bridge["vpa_econ"]
+
     # --- Indicadores fundamentalistas ---
-    dy          = _safe_float(indicators.get("dy"))
-    p_l         = _safe_float(indicators.get("p_l"))
-    p_vp        = _safe_float(indicators.get("p_vp"))
-    vpa         = _safe_float(indicators.get("vpa"))
-    dl_pl       = _safe_float(indicators.get("dividaliquidapatrimonioliquido"))
-    dl_ebitda   = _safe_float(indicators.get("dividaliquidaebit"))
+    dy = _safe_float(indicators.get("dy"))
+    p_l = _safe_float(indicators.get("p_l"))
+    p_vp = _safe_float(indicators.get("p_vp"))
+    vpa = _safe_float(indicators.get("vpa"))
+    dl_pl = _safe_float(indicators.get("dividaliquidapatrimonioliquido"))
+    dl_ebitda_ind = _safe_float(indicators.get("dividaliquidaebit"))
+    dl_ebitda_real, dl_metric_source = _compute_dl_ebitda_real(indicators, financials_hist)
     passivo_ativo = _safe_float(indicators.get("passivo_ativo"))
-    liq_corrente  = _safe_float(indicators.get("liquidezcorrente"))
-    pl_ativo      = _safe_float(indicators.get("pl_ativo"))
+    liq_corrente = _safe_float(indicators.get("liquidezcorrente"))
+    pl_ativo = _safe_float(indicators.get("pl_ativo"))
+    m_bruta = _safe_float(indicators.get("margembruta"))
+    m_ebit = _safe_float(indicators.get("margemebit"))
+    m_liq = _safe_float(indicators.get("margemliquida"))
+    roe = _safe_float(indicators.get("roe"))
+    roic = _safe_float(indicators.get("roic"))
+    roa = _safe_float(indicators.get("roa"))
+    cagr_r = _safe_float(indicators.get("receitas_cagr5"))
+    cagr_l = _safe_float(indicators.get("lucros_cagr5"))
+    liq_diaria = _safe_float(indicators.get("liquidezmediadiaria"), 0.0) or 0.0
+    liq_diaria_m = round(liq_diaria / 1_000_000.0, 2) if liq_diaria else None
 
-    # Setor financeiro: identificado por estrutura de balanço (pl_ativo muito baixo é
-    # estrutural em bancos e seguradoras — depósitos de clientes são passivo circulante).
-    # Esses setores ficam isentos dos filtros de liquidez_corrente e passivo_ativo.
-    _is_financial = pl_ativo is not None and pl_ativo <= rules.FINANCIAL_PL_ATIVO_MAX
-    m_bruta     = _safe_float(indicators.get("margembruta"))
-    m_ebit      = _safe_float(indicators.get("margemebit"))
-    m_liq       = _safe_float(indicators.get("margemliquida"))
-    roe         = _safe_float(indicators.get("roe"))
-    roic        = _safe_float(indicators.get("roic"))
-    cagr_r      = _safe_float(indicators.get("receitas_cagr5"))
-    cagr_l      = _safe_float(indicators.get("lucros_cagr5"))
-    liq_diaria  = _safe_float(indicators.get("liquidezmediadiaria"), 0)
-    _sec_info   = _lookup_sector(ticker, _SECTORS)
-    sector      = _sec_info.get("setor", "-")
-    segment     = _sec_info.get("segmento", "-")
-
-    # --- Histórico ---
-    price_min_6m   = _safe_float(history.get("price_min_6m"))
-    price_max_6m   = _safe_float(history.get("price_max_6m"))
-    avg_div_4y         = _safe_float(history.get("avg_dividends_5y"), 0)
-    div_sum_12m        = _safe_float(history.get("dividends_sum_12m"), 0)
-    div_growing        = history.get("dividend_growing", False)
+    price_min_6m = _safe_float(history.get("price_min_6m"))
+    price_max_6m = _safe_float(history.get("price_max_6m"))
+    avg_div_4y = _safe_float(history.get("avg_dividends_5y"), 0.0) or 0.0
+    div_sum_12m = _safe_float(history.get("dividends_sum_12m"), 0.0) or 0.0
+    div_growing = bool(history.get("dividend_growing", False))
     accumulation_score = _safe_float(history.get("accumulation_score"))
 
-    # --- Preços-alvo Bazin/Barsi ---
-    price_target_6 = round(avg_div_4y / rules.BASIN_BASE, 2) if avg_div_4y > 0 else None
-    price_target_8 = round(avg_div_4y / rules.BASIN_MAX,  2) if avg_div_4y > 0 else None
-    price_target_5 = round(avg_div_4y / rules.BASIN_MIN,  2) if avg_div_4y > 0 else None
-
-    # --- Métricas calculadas (dependem do preço atual quando disponível) ---
-    has_price   = price_now is not None and price_now > 0
-    # Usa soma real dos últimos 12 meses (sinal Barsi); fallback p/ média 4a se ainda sem pagamento recente
-    _dy_num = div_sum_12m if div_sum_12m and div_sum_12m > 0 else avg_div_4y
-    dy_real     = round((_dy_num / price_now) * 100, 2) if has_price and _dy_num > 0 else None
-    p_now_p_min = round(price_now / price_min_6m, 4) if has_price and price_min_6m and price_min_6m > 0 else None
-    gain_pct    = round(((price_target_6 - price_now) / price_now) * 100, 2) if has_price and price_target_6 else None
-    p_l_x_p_vp  = round(p_l * p_vp, 2) if p_l and p_vp else None
-    liq_diaria_m = round(liq_diaria / 1_000_000, 2) if liq_diaria else None
-
-    # --- Payout: StatusInvest (fonte real) ---
-    payout = _safe_float(history.get("payout"))
-
-    # --- Payout sobre FCF (Barsi: avalia geração de caixa real) ---
-    _buffett_cf = history.get("buffett_cashflow") or {}
-    _fcf_lucro  = _safe_float(_buffett_cf.get("fcf_lucro_ratio"))
-    payout_fcf        = None
-    payout_divergencia = None
-    if payout is not None and _fcf_lucro is not None and _fcf_lucro > 0:
-        payout_fcf        = round(payout / _fcf_lucro, 1)
-        payout_divergencia = round(abs(payout - payout_fcf), 1)
-
-    # --- Flags de critérios ---
-    flags = {
-        # Critérios independentes do preço atual
-        "dl_pl_ok":            dl_pl is not None and dl_pl <= rules.DL_PL_MAX,
-        "dl_ebitda_ok":        dl_ebitda is not None and dl_ebitda <= rules.DL_EBITDA_MAX,
-        "passivo_ativo_ok":    _is_financial or (passivo_ativo is not None and passivo_ativo <= rules.PASSIVO_ATIVO_MAX),
-        "liquidez_corrente_ok":_is_financial or (liq_corrente is not None and liq_corrente >= rules.LIQUIDEZ_CORRENTE_MIN),
-        "margem_ebit_ok":      m_ebit is not None and m_ebit >= rules.MARGEM_EBIT_MIN,
-        "margem_liq_ok":       m_liq is not None and m_liq >= rules.MARGEM_LIQ_MIN,
-        "roe_ok":              roe is not None and roe >= rules.ROE_MIN,
-        "roic_ok":             roic is not None and roic >= rules.ROIC_MIN,
-        "cagr_receita_ok":     cagr_r is not None and cagr_r >= rules.CAGR_RECEITA_MIN,
-        "cagr_lucro_ok":       cagr_l is not None and cagr_l >= rules.CAGR_LUCRO_MIN,
-        "payout_ok":           payout is not None and rules.PAYOUT_MIN <= payout <= rules.PAYOUT_MAX,
-        "dividendo_crescente_ok": div_growing,
-        "liquidez_diaria_ok":  liq_diaria is not None and liq_diaria >= rules.LIQUIDEZ_DIARIA_MIN,
-        "p_l_ok":              p_l is not None and 0 < p_l <= rules.P_L_MAX,
-        "p_vp_ok":             p_vp is not None and p_vp <= rules.P_VP_MAX,
-        "graham_combo_ok":     p_l_x_p_vp is not None and p_l_x_p_vp <= rules.GRAHAM_COMBO,
-        # Critérios que dependem do preço atual (None quando sem preço)
-        "dy_ok":               dy_real is not None and dy_real >= rules.DIVIDEND_YIELD_MIN,
-        "abaixo_vpa":          has_price and vpa is not None and price_now <= vpa,
-        "abaixo_target_6pct":  has_price and price_target_6 is not None and price_now < price_target_6,
-        "abaixo_target_8pct":  has_price and price_target_8 is not None and price_now < price_target_8,
-        # Acumulação silenciosa (Barsi): % de dias com preço E volume abaixo da média
-        "accumulation_ok":     accumulation_score is not None and accumulation_score >= rules.ACCUMULATION_SCORE_MIN,
+    # --- Piotroski & Buffett Moat adaptados por arquétipo ---
+    _indicators_raw = {
+        "dl_pl":             dl_pl,
+        "dl_ebitda_real":    dl_ebitda_real,
+        "passivo_ativo":     passivo_ativo,
+        "liquidez_corrente": liq_corrente,
+        "pl_ativo":          pl_ativo,
+        "vpa":               vpa_econ if vpa_econ is not None else vpa,
+        "margem_bruta":      m_bruta,
+        "margem_ebit":       m_ebit,
+        "margem_liq":        m_liq,
+        "roe":               roe,
+        "roic":              roic,
+        "roa":               roa,
+        "cagr_receita":      cagr_r,
+        "cagr_lucro":        cagr_l,
     }
+    piotroski = _calc_piotroski(_indicators_raw, history, archetype=archetype, financials_hist=financials_hist)
+    buffett_moat = _calc_buffett_moat_score(_indicators_raw, history, financials_hist=financials_hist, archetype=archetype)
+
+    rnr_flag = bool(((buffett_moat.get("trends_values") or {}).get("resultado_nao_recorrente")))
+    dre = (financials_hist or {}).get("dre") or {}
+    lpa_rec = valuation_engines.compute_recurring_lpa(lpa_econ, rnr_flag, dre)
+
+    # --- Payout efetivo e Payout sobre FCF ---
+    payout_eff = _compute_effective_payout(history, lpa_econ)
+    _buffett_cf = history.get("buffett_cashflow") or {}
+    _fcf_lucro = _safe_float(_buffett_cf.get("fcf_lucro_ratio"))
+    payout_fcf = None
+    payout_divergencia = None
+    if payout_eff is not None and _fcf_lucro is not None and _fcf_lucro > 0:
+        payout_fcf = round(payout_eff / _fcf_lucro, 1)
+        payout_divergencia = round(abs(payout_eff - payout_fcf), 1)
+
+    # --- Bazin Sustentável em moeda real ---
+    bazin = valuation_engines.calc_bazin_sustainable(
+        archetype=archetype,
+        history=history,
+        financials_hist=financials_hist,
+        lpa_rec=lpa_rec,
+        vpa_econ=vpa_econ,
+        roe_pct=roe,
+        fcf_lucro_ratio=_fcf_lucro,
+        dl_ebitda_real=dl_ebitda_real,
+        resultado_nao_recorrente=rnr_flag,
+        current_year_status=None,
+        n_eq=bridge["n_eq"],
+        phi_ctrl=bridge["phi_ctrl"],
+        macro_ctx=macro,
+    )
+    dividend_sustainable = bazin["dividend_sustainable"]
+    if dividend_sustainable is not None:
+        price_target_6 = bazin["price_target_6pct"]
+        price_target_8 = bazin["price_target_8pct"]
+        price_target_5 = bazin["price_target_5pct"]
+    else:
+        price_target_6 = round(avg_div_4y / rules.BASIN_BASE, 2) if avg_div_4y > 0 else None
+        price_target_8 = round(avg_div_4y / rules.BASIN_MAX, 2) if avg_div_4y > 0 else None
+        price_target_5 = round(avg_div_4y / rules.BASIN_MIN, 2) if avg_div_4y > 0 else None
+
+    # --- Banda de Preço Justo (5 Motores Reais — 100% invariantes a price_now!) ---
+    moat_label = buffett_moat.get("label") or "FRACO"
+    fair_band = valuation_engines.calc_fair_value_band(
+        archetype=archetype,
+        indicators=indicators,
+        history=history,
+        financials_hist=financials_hist,
+        macro_ctx=macro,
+        bridge=bridge,
+        lpa_rec=lpa_rec,
+        dividend_sustainable=dividend_sustainable,
+        moat_label=moat_label,
+        dl_ebitda_real=dl_ebitda_real,
+    )
+
+    ipca_12m = _safe_float(macro.get("ipca_12m"), rules.MACRO_IPCA_EXP_DEFAULT) or 0.0425
+    ipca_5y = _safe_float(macro.get("ipca_5y_cagr"), rules.MACRO_IPCA_EXP_DEFAULT) or 0.0425
+    cagr_l_real = valuation_engines.fisher_real(cagr_l / 100.0, ipca_5y) if cagr_l is not None else None
+    cagr_r_real = valuation_engines.fisher_real(cagr_r / 100.0, ipca_5y) if cagr_r is not None else None
+    cagr_bench_real = cagr_l_real if cagr_l_real is not None else cagr_r_real
+    e_cycle_real = valuation_engines.estimate_cycle_lpa_real(lpa_rec, dre, bridge["n_eq"], bridge["phi_ctrl"], macro)
+
+    fair_band["ipca_12m"] = round(ipca_12m, 4)
+    fair_band["cagr_bench_real"] = round(cagr_bench_real, 4) if cagr_bench_real is not None else None
+    fair_band["e_cycle_real"] = e_cycle_real
+    fair_band["bridge"] = {
+        "n_eq":     bridge["n_eq"],
+        "phi_ctrl": bridge["phi_ctrl"],
+        "dl_ttm":   bridge["dl_ttm"],
+        "ebit_ttm": bridge["ebit_ttm"],
+    }
+
+    has_price = price_now is not None and price_now > 0
+    div_ref_dy = dividend_sustainable if dividend_sustainable is not None else avg_div_4y
+    dy_real = round((div_ref_dy / price_now) * 100.0, 2) if (has_price and div_ref_dy and div_ref_dy > 0) else None
+    dy_12m = round((div_sum_12m / price_now) * 100.0, 2) if (has_price and div_sum_12m > 0) else None
+    p_now_p_min = round(price_now / price_min_6m, 4) if (has_price and price_min_6m and price_min_6m > 0) else None
+    gain_pct = round(((price_target_6 - price_now) / price_now) * 100.0, 2) if (has_price and price_target_6) else None
+    p_l_x_p_vp = round(p_l * p_vp, 2) if (p_l and p_l > 0 and p_vp and p_vp > 0) else None
+
+    flags = _evaluate_criteria_flags(
+        archetype=archetype,
+        price_now=price_now,
+        target_6=price_target_6,
+        target_8=price_target_8,
+        dy_real=dy_real,
+        lpa_econ=lpa_econ,
+        vpa_econ=vpa_econ,
+        p_l_fallback=p_l,
+        p_vp_fallback=p_vp,
+        dl_pl=dl_pl,
+        dl_ebitda_real=dl_ebitda_real,
+        passivo_ativo=passivo_ativo,
+        liq_corrente=liq_corrente,
+        pl_ativo=pl_ativo,
+        m_ebit=m_ebit,
+        m_liq=m_liq,
+        roe=roe,
+        roic=roic,
+        roa=roa,
+        cagr_r=cagr_r,
+        cagr_l=cagr_l,
+        payout_eff=payout_eff,
+        div_growing=div_growing,
+        liq_diaria=liq_diaria,
+        accumulation_score=accumulation_score,
+    )
 
     rank = sum(1 for v in flags.values() if v)
     rank_max = len(flags)
-
     weighted_score = _calc_weighted_score(flags)
 
-    # Piotroski e Buffett Moat usam indicadores brutos (floats) e histórico de lucros
-    _indicators_raw = {
-        "dl_pl":            dl_pl,
-        "passivo_ativo":    passivo_ativo,
-        "liquidez_corrente": liq_corrente,
-        "margem_bruta":     m_bruta,
-        "margem_ebit":      m_ebit,
-        "margem_liq":       m_liq,
-        "roe":              roe,
-        "roic":             roic,
-        "cagr_receita":     cagr_r,
-        "cagr_lucro":       cagr_l,
-    }
-    piotroski    = _calc_piotroski(_indicators_raw, history)
-    buffett_moat = _calc_buffett_moat_score(_indicators_raw, history, financials_hist)
+    iv_base = fair_band.get("base")
+    mos = round(((iv_base - price_now) / iv_base) * 100.0, 1) if (has_price and iv_base and iv_base > 0) else None
+    dcf = {
+        "intrinsic_value":  iv_base,
+        "margin_of_safety": mos,
+        "model":            fair_band.get("model"),
+        "lpa":              lpa_econ,
+        "lpa_recorrente":   lpa_rec,
+        "g1_pct":           fair_band.get("g1_real_pct", 0.0),
+        "g2_pct":           fair_band.get("g2_real_pct", 0.0),
+        "ke_real_pct":      fair_band.get("ke_real_pct"),
+        "fcf_penalty":      1.0,
+    } if iv_base is not None else None
 
-    _moat_label = buffett_moat.get("label")
-    _fcf_lr     = _safe_float((_buffett_cf or {}).get("fcf_lucro_ratio"))
-    dcf         = _calc_dcf(price_now, p_l, cagr_l, _fcf_lr, _moat_label)
+    ke_real = (fair_band.get("ke_real_pct") or 10.5) / 100.0
+    wacc_real = (fair_band.get("wacc_real_pct") or (ke_real * 100.0)) / 100.0
+    roe_real = valuation_engines.fisher_real(roe / 100.0, ipca_12m) if roe is not None else None
+    roic_real = valuation_engines.fisher_real(roic / 100.0, ipca_12m) if roic is not None else None
+    r_reinv = roic_real if (roic_real is not None and roic_real > 0) else (roe_real if roe_real is not None else 0.10)
+    moat_cap = rules.DCF_REAL_MOAT_CAP.get(moat_label, 0.030)
+
+    reverse_dcf = valuation_engines.calc_reverse_dcf(
+        price_now=price_now,
+        lpa_rec=lpa_rec,
+        ke_real=ke_real,
+        wacc_real=wacc_real,
+        r_reinv_real=r_reinv,
+        bridge=fair_band["bridge"],
+        cagr_bench_real=cagr_bench_real,
+        moat_cap_real=moat_cap,
+        archetype=archetype,
+        e_cycle_real=e_cycle_real,
+    ) if has_price else None
+
+    convergence = valuation_engines.calc_convergence_index(
+        archetype=archetype,
+        price_now=price_now,
+        price_target_6pct=price_target_6,
+        margin_of_safety=mos,
+        reverse_dcf=reverse_dcf,
+        ke_real=ke_real,
+        wacc_real=wacc_real,
+        roic_real=roic_real,
+        roe_real=roe_real,
+        lpa_rec=lpa_rec,
+        vpa_econ=vpa_econ,
+        bridge=fair_band["bridge"],
+        archetype_median_mult=None,
+    )
 
     zone = _calc_zone(
-        price_now or 0,
-        price_target_6 or 0,
-        price_target_8 or 0,
-        price_target_5 or 0,
+        price_now or 0.0,
+        price_target_6 or 0.0,
+        price_target_8 or 0.0,
+        price_target_5 or 0.0,
     ) if has_price else "SEM_PRECO"
 
     result = {
-        "price_now":          round(price_now, 2) if price_now else None,
-        "price_min_6m":       price_min_6m,
-        "price_max_6m":       price_max_6m,
-        "avg_dividends_5y":   avg_div_4y,
-        "price_target_6pct":  price_target_6,
-        "price_target_8pct":  price_target_8,
-        "price_target_5pct":  price_target_5,
-        "dy_real":            dy_real,
-        "payout":             payout,
-        "payout_fcf":         payout_fcf,
-        "payout_divergencia": payout_divergencia,
-        "accumulation_score": accumulation_score,
-        "p_now_p_min":        p_now_p_min,
-        "gain_pct_to_target": gain_pct,
-        "rank":               rank,
-        "rank_max":           rank_max,
-        "zone":               zone,
-        "weighted_score":     weighted_score,
-        "piotroski":          piotroski,
-        "buffett_moat":       buffett_moat,
-        "dcf":                dcf,
-        "flags":              flags,
+        "archetype":            archetype,
+        "is_best":              is_best,
+        "price_now":            round(price_now, 2) if price_now else None,
+        "price_min_6m":         price_min_6m,
+        "price_max_6m":         price_max_6m,
+        "avg_dividends_5y":     avg_div_4y,
+        "dividends_sum_12m":    div_sum_12m,
+        "dividend_sustainable": dividend_sustainable,
+        "bazin_deteriorating":  bazin.get("deterioration_guard", False),
+        "price_target_6pct":    price_target_6,
+        "price_target_8pct":    price_target_8,
+        "price_target_5pct":    price_target_5,
+        "dy_real":              dy_real,
+        "dy_12m":               dy_12m,
+        "payout":               payout_eff,
+        "payout_efetivo":       payout_eff,
+        "payout_fcf":           payout_fcf,
+        "payout_divergencia":   payout_divergencia,
+        "accumulation_score":   accumulation_score,
+        "p_now_p_min":          p_now_p_min,
+        "gain_pct_to_target":   gain_pct,
+        "rank":                 rank,
+        "rank_max":             rank_max,
+        "zone":                 zone,
+        "weighted_score":       weighted_score,
+        "piotroski":            piotroski,
+        "buffett_moat":         buffett_moat,
+        "fair_value_band":      fair_band,
+        "dcf":                  dcf,
+        "reverse_dcf":          reverse_dcf,
+        "convergence":          convergence,
+        "flags":                flags,
         "indicators": {
-            "margem_bruta":         m_bruta,
-            "dy":                   dy,
-            "p_l":                  p_l,
-            "p_vp":                 p_vp,
-            "vpa":                  vpa,
-            "p_l_x_p_vp":          p_l_x_p_vp,
-            "dl_pl":                dl_pl,
-            "dl_ebitda":            dl_ebitda,
-            "passivo_ativo":        passivo_ativo,
-            "liquidez_corrente":    liq_corrente,
-            "margem_ebit":          m_ebit,
-            "margem_liq":           m_liq,
-            "roe":                  roe,
-            "roic":                 roic,
-            "cagr_receita":         cagr_r,
-            "cagr_lucro":           cagr_l,
+            "margem_bruta":            m_bruta,
+            "dy":                      dy,
+            "p_l":                     p_l,
+            "p_vp":                    p_vp,
+            "vpa":                     vpa,
+            "lpa_econ":                lpa_econ,
+            "vpa_econ":                vpa_econ,
+            "p_l_x_p_vp":              p_l_x_p_vp,
+            "dl_pl":                   dl_pl,
+            "dl_ebitda":               dl_ebitda_real if dl_ebitda_real is not None else dl_ebitda_ind,
+            "dl_ebitda_real":          dl_ebitda_real,
+            "dl_metric_source":        dl_metric_source,
+            "passivo_ativo":           passivo_ativo,
+            "liquidez_corrente":       liq_corrente,
+            "pl_ativo":                pl_ativo,
+            "margem_ebit":             m_ebit,
+            "margem_liq":              m_liq,
+            "roe":                     roe,
+            "roic":                    roic,
+            "roa":                     roa,
+            "cagr_receita":            cagr_r,
+            "cagr_lucro":              cagr_l,
             "liquidez_diaria_milhoes": liq_diaria_m,
-            "sector":               sector,
-            "segmento":             segment,
-            "segment":              segment,
+            "sector":                  sector,
+            "segmento":                segment,
+            "segment":                 segment,
         },
     }
     if pre_qual_failed:
@@ -735,14 +1398,17 @@ def update_ticker(ticker: str) -> Optional[dict]:
 def update_all(tickers: Optional[list] = None) -> dict:
     """
     Calcula valuation de todos os tickers (ou lista fornecida) e persiste em lote.
-    Requer que stock_prices.json e stock_history.json já estejam populados.
-    Retorna dict {ticker: entry_or_None}.
     """
     is_full_run = tickers is None
     if tickers is None:
         tickers = repo.get_valid_tickers()
         if not tickers:
             tickers = repo.get_tickers_list()
+
+    sectors_cache = repo.get_all_sectors()
+    all_inds_cache = repo.get_all_indicators()
+    all_fin_cache = repo.get_all_financials()
+    macro_ctx = _get_macro_context()
 
     results = {}
     batch_to_save = {}
@@ -753,37 +1419,61 @@ def update_all(tickers: Optional[list] = None) -> dict:
         if not repo.is_ticker_valid(ticker):
             results[ticker] = None
             continue
-        entry = calculate(ticker)
+        entry = calculate(
+            ticker,
+            sectors_cache=sectors_cache,
+            all_inds_cache=all_inds_cache,
+            all_fin_cache=all_fin_cache,
+            macro_ctx=macro_ctx,
+        )
         results[ticker] = entry
         if entry:
             batch_to_save[ticker.upper()] = entry
             monitoring.append({
-                "ticker":              ticker,
-                "rank":                entry["rank"],
-                "rank_max":            entry["rank_max"],
-                "weighted_score":      entry["weighted_score"]["score"],
-                "piotroski_score":     entry["piotroski"]["score"],
-                "piotroski_label":     entry["piotroski"]["label"],
-                "buffett_moat_score":  entry["buffett_moat"]["score"],
-                "buffett_moat_label":  entry["buffett_moat"]["label"],
-                "fcf_lucro_ratio":     ((entry.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio"),
+                "ticker":                  ticker,
+                "archetype":               entry["archetype"],
+                "is_best":                 entry["is_best"],
+                "rank":                    entry["rank"],
+                "rank_max":                entry["rank_max"],
+                "weighted_score":          entry["weighted_score"]["score"],
+                "piotroski_score":         entry["piotroski"]["score"],
+                "piotroski_label":         entry["piotroski"]["label"],
+                "buffett_moat_score":      entry["buffett_moat"]["score"],
+                "buffett_moat_label":      entry["buffett_moat"]["label"],
+                "fcf_lucro_ratio":         ((entry.get("buffett_moat") or {}).get("cashflow_values") or {}).get("fcf_lucro_ratio"),
                 "owner_earnings_positivo": ((repo.get_history(ticker) or {}).get("buffett_cashflow") or {}).get("owner_earnings_positivo"),
-                "zone":                entry["zone"],
-                "price_now":           entry["price_now"],
-                "price_target_6pct":   entry["price_target_6pct"],
-                "price_target_8pct":   entry["price_target_8pct"],
-                "dy_real":             entry["dy_real"],
-                "avg_dividends_5y":    entry["avg_dividends_5y"],
-                "payout":              entry["payout"],
-                "sector":              entry["indicators"]["sector"],
+                "roe":                     entry["indicators"].get("roe"),
+                "dl_ebitda_real":          entry["indicators"].get("dl_ebitda_real"),
+                "zone":                    entry["zone"],
+                "price_now":               entry["price_now"],
+                "price_target_6pct":       entry["price_target_6pct"],
+                "price_target_8pct":       entry["price_target_8pct"],
+                "dy_real":                 entry["dy_real"],
+                "dy_12m":                  entry["dy_12m"],
+                "avg_dividends_5y":        entry["avg_dividends_5y"],
+                "dividend_sustainable":    entry["dividend_sustainable"],
+                "intrinsic_value":         (entry.get("dcf") or {}).get("intrinsic_value"),
+                "payout":                  entry["payout"],
+                "sector":                  entry["indicators"]["sector"],
+                "segmento":                entry["indicators"]["segmento"],
             })
             print(
-                f"[{i:4d}/{total}] {ticker:<12} "
-                f"rank={entry['rank']:2d}/{entry['rank_max']}  "
-                f"wscore={entry['weighted_score']['score']:5.1f}  "
-                f"piotr={entry['piotroski']['score']}/{entry['piotroski']['score_max']}({entry['piotroski']['label']:<8})  "
-                f"zone={entry['zone']:<14}  "
-                f"dy={entry['dy_real'] or '-':>6}%"
+                "[%4d/%d] %-12s arq=%-20s rank=%2d/%d  wscore=%5.1f  piotr=%d/%d  moat=%4.1f  VI=%-7s  zone=%-14s  dy=%s%%"
+                % (
+                    i,
+                    total,
+                    ticker,
+                    entry["archetype"],
+                    entry["rank"],
+                    entry["rank_max"],
+                    entry["weighted_score"]["score"],
+                    entry["piotroski"]["score"],
+                    entry["piotroski"]["score_max"],
+                    entry["buffett_moat"]["score"],
+                    (entry.get("dcf") or {}).get("intrinsic_value") or "-",
+                    entry["zone"],
+                    entry["dy_real"] if entry["dy_real"] is not None else "-",
+                )
             )
 
     if batch_to_save:
@@ -801,7 +1491,7 @@ def update_all(tickers: Optional[list] = None) -> dict:
         repo.save_monitoring_stocks(merged_mon)
 
     success = len(monitoring)
-    print(f"\nConcluído: {success}/{total} tickers qualificados → monitoring_stocks.json atualizado.")
+    print("\nConcluído: %d/%d tickers qualificados → monitoring_stocks.json atualizado." % (success, total))
     return results
 
 
