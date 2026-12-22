@@ -23,23 +23,23 @@ A aplicação combina, em tempo real, dados fundamentalistas, histórico de divi
 
 | Camada | Tecnologia |
 |--------|-----------|
-| Backend | Python 3.8 |
-| API | Flask (REST) |
-| Dados de mercado | yfinance (Yahoo Finance), Google Finance (scraping) |
-| Dados fundamentalistas | StatusInvest (API não oficial) |
-| Custódia | B3 XLS (xlrd) |
-| Cálculos numéricos | numpy (regressão linear para tendências) |
-| Persistência | JSON com atomic writes (sem banco de dados) |
-| Frontend | HTML + JavaScript vanilla (sem framework) |
-| Agendamento | Daemon thread Flask |
+| Backend | Python 3.8+ (compatível Linux e macOS) |
+| API | Flask (REST) + *schedulers* coordenados (decisão 30m, swing EOD `18:30 BRT`, fila trimestral `19:00 BRT`) |
+| Dados de mercado & macro | yfinance (Yahoo Finance), Google Finance, BCB SGS (`432` Selic / `433` IPCA), Tesouro Transparente (`NTN-B` real) |
+| Dados fundamentalistas | StatusInvest (DRE/Balanço/DFC 10a + TTM + fallback proventos) + yfinance ITR trimestral (`1T..4T`) |
+| Custódia | B3 XLS (`xlrd` + escrita LibreOffice headless via `custody_repository.py`) |
+| Cálculos numéricos | numpy + motores setoriais em moeda real constante |
+| Persistência & Cofre | JSON com atomic writes sob `RLock` + snapshots GFS `.json.gz` + exportação fria `b3_vault.sqlite` |
+| Frontend | HTML + CSS + JavaScript vanilla + Chart.js (sem framework/build step) |
 
-### Filosofia Híbrida
+### Filosofia Híbrida (Evoluída — Valor em Moeda Real × Momento Institucional)
 
 ```
-Barsi   → Quando comprar (yield, setor, acumulação silenciosa)
-Bazin   → Quanto vale (preço justo via dividendo médio / 6%)
-Graham  → Margem de segurança (P/L, P/VP, VPA, liquidez, dívida)
-Buffett → Qualidade do negócio (moat, FCF, owner earnings)
+Barsi   → Renda previdenciária em setores perenes (BEST com equidade setorial) + entrada em 3 tranches
+Bazin   → Dividendo Sustentável em moeda real (IPCA, truncado contra reservas e travado em deterioração) ÷ 6%
+Graham  → Margem de segurança sobre Banda de Preço Justo (Piso | Base | Teto) + múltiplos econômicos
+Buffett → Qualidade durável (Moat adaptado por arquétipo, FCF, Owner Earnings) + Pulso do Ano Corrente
+Timing  → Confluência Valor × Momento (Fluxo Institucional IAS 0–100 EOD + bloqueio de Facas Caindo)
 ```
 
 ---
@@ -57,13 +57,12 @@ O que mais importa para Barsi:
 - **Comprar quando ninguém quer**: quando preço E volume estão abaixo da média, é sinal de acumulação silenciosa — o momento ideal de entrar
 
 **O que foi implementado da filosofia Barsi:**
-- ✅ DY ≥ 6% (critério de compra)
-- ✅ Preço abaixo do alvo 6% (Bazin)
-- ✅ Três zonas de preço: 5% (monitorar), 6% (compra), 8% (compra forte)
-- ✅ Acumulação silenciosa: score de dias com preço E volume abaixo da média 6m
-- ✅ Filtro BEST por setor
-- ✅ Consistência de dividendos (5 anos)
-- ✅ Dividendo crescente (flag)
+- ✅ DY Sustentável ≥ 6% (em moeda real constante, imune a picos únicos de reserva)
+- ✅ Preço abaixo do Alvo Bazin Sustentável 6%
+- ✅ Equidade Setorial nos **5 Arquétipos** (`FIN_BANCOS_SEG`, `FIN_FEE_HOLDING`, `UTILITIES_CONCESSOES`, `CICLICAS_COMMODITIES`, `COMPOUNDERS_GERAL`), evitando penalizar bancos e transmissoras com réguas industriais
+- ✅ **Confluência Valor × Momento**: combina acumulação silenciosa 6m com **Fluxo Institucional `IAS (0–100 EOD)`** e partição de quadrantes (`🎯 Gatilho`, `🧲 Acumular`, `🔪 Faca Caindo`, `⛔ Veto Ano`)
+- ✅ Deduplicação automática de classes `ON/PN/UNT` pela regra Barsi (`1 Classe: ON`) + escada de **3 Tranches (`30/40/30`)** com guarda fiscal DARF `R$ 20k/mês`
+- ✅ Filtro BEST por setor e consistência/crescimento orgânico de dividendos (5 anos)
 
 ---
 

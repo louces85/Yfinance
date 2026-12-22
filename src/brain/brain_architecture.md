@@ -139,14 +139,17 @@ os.replace(tmp_path, final_path)  # Operação atômica no Linux
 | Dado | Intervalo | Motivo |
 |------|-----------|--------|
 | Preço atual | 30 min | Cache para não sobrecarregar Google Finance |
-| stock_history | 7 dias | Dividendos e financials são anuais |
-| financials_history | 30 dias | DRE e Balanço mudam trimestralmente |
-| decision_stocks | 30 min | Scheduler automático |
-| market_data | 30 min | Scheduler automático (junto com decision_stocks) |
-| swing_data | 1× por dia | `_swing_update_loop` verifica a cada 1h se dados > 23h — evita 127 calls yfinance a cada 30 min |
-| swing_data (manual) | sob demanda | `POST /api/swing/refresh` força a coleta agora (botão ⟳ no toolbar Swing), ignorando a regra das 23h. Roda em background (1-3 min) |
-| swing/chart on-demand | por clique | `GET /api/swing/chart/<ticker>` busca yfinance na hora (~1–2s) |
-| Proventos do ano (`div_ytd`) | 6 h (cache em memória) | `dividend_service`: a mini-coluna da Carteira → Ações e o gráfico do modal leem o mesmo cache; a recarga de 30 min da Carteira não consulta o yfinance de novo |
+| `macro_context.json` | 24 h (cache NTN-B 30 d) | Selic Meta (`432`), IPCA (`433`) e taxa real `NTN-B` longa (`Tesouro IPCA+`) |
+| `stock_history` | 7 dias | Dividendos, lucro e métricas Buffett |
+| `financials_history` (anual + TTM) | 30 dias | DRE, Balanço e FCO de 10 anos + TTM |
+| `financials_history` (trimestral `1T..4T`) | fila diária `19:00 BRT` (12 ativos/dia) | Coleta suave de ITR trimestral (priorizando janelas CVM) + endpoint sob demanda `POST /api/financials/refresh_quarters` |
+| `decision_stocks` | 30 min | Scheduler automático coordenado (`decision_service.run()`) |
+| `market_data` | 30 min | Scheduler automático (junto com `decision_stocks`, expondo `macro` acoplado em `/api/market`) |
+| `swing_data` + `IAS (0–100)` | 1× por dia pós-fechamento (`18:30 BRT`) | Calcula OHLCV sobre barras fechadas (`_split_closed_bars`, corte `18:15 BRT`, `6 workers`) e dispara `decision_service.run()` em seguida |
+| `swing_data` (manual) | sob demanda | `POST /api/swing/refresh` força coleta em background |
+| `swing/chart` on-demand | por clique | `GET /api/swing/chart/<ticker>` busca yfinance na hora (~1–2s) |
+| Proventos do ano (`div_ytd`) | 6 h (cache em memória) | `dividend_service`: alimenta a mini-coluna da Carteira → Ações e o gráfico do modal |
+| Cofre Frio (`b3_vault.sqlite`) | sob demanda | `GET /api/backup/export` ou `--export-vault` gera SQLite autocontido com blobs gzip + tabelas SQL |
 
 ---
 
@@ -194,21 +197,24 @@ YFINANCE_REFACTOR/
     │   └── test_price_service.py
     │
     ├── data/
-    │   ├── all_indicators.json     ← Indicadores fundamentalistas + setor/subsetor/segmento (StatusInvest, exportado)
+    │   ├── all_indicators.json     ← Indicadores fundamentalistas + setor/subsetor/segmento (StatusInvest)
     │   ├── stocks_list.json        ← Lista mestre de tickers monitorados
     │   ├── seed_stocks/            ← Semente da lista mestre (stocks_file_2026, 1 ticker/linha)
-    │   ├── stock_validity.json     ← Status de validação por ticker (recriado vazio se sumir)
-    │   ├── stock_prices.json       ← Preços atuais com timestamp (recriado vazio se sumir)
-    │   ├── stock_history.json      ← 6m preços + 5a dividendos + Buffett (recriado vazio se sumir)
-    │   ├── financials_history.json ← 10 anos de DRE, Balanço e Cashflow
-    │   ├── valuations.json         ← Valuation completo por ticker (recriado vazio se sumir)
+    │   ├── stock_validity.json     ← Status de validação por ticker
+    │   ├── stock_prices.json       ← Preços atuais com timestamp + marca `fetch_failed`
+    │   ├── macro_context.json      ← Selic, IPCA 12m/5a/fatores e taxa real `NTN-B` longa (cache 24h/30d)
+    │   ├── stock_history.json      ← 6m preços + 5a dividendos + Buffett (Smart Merge + Split Guard)
+    │   ├── financials_history.json ← 10a + TTM (DRE, Balanço, Cashflow) + trimestres `1T..4T`
+    │   ├── valuations.json         ← Valuation completo por ticker (5 arquétipos, Banda VI, Pulso YoY)
     │   ├── monitoring_stocks.json  ← Tickers pré-qualificados (score DESC)
-    │   ├── decision_stocks.json    ← Decisões finais (p_now_p_min ASC) + unified_rank
+    │   ├── decision_stocks.json    ← Confluência Valor × Momento (`entry_priority` ASC, `quadrant`, `ias_score`, `is_canonical_class`)
+    │   ├── swing_data.json         ← Setups técnicos + `IAS 0–100` sobre barras EOD fechadas
     │   ├── market_data.json        ← Índices de mercado (IBOV, USD, S&P, Ouro) — 30 min
     │   ├── favoritos.json          ← Favoritos do usuário
     │   ├── radar.json              ← Alertas de preço
-    │   ├── swing_positions.json    ← Diário de operações de swing (abertas + fechadas) — manual
+    │   ├── swing_positions.json    ← Diário de operações de swing (abertas + fechadas)
     │   ├── portfolio_operations.json ← Diário das operações ± da Carteira (backup + hash p/ desfazer)
+    │   ├── backups/vault/          ← Snapshots GFS `.json.gz` + exportações frias `b3_vault_*.sqlite`
     │   └── B3/
     │       ├── Custodia*.xls       ← Custódia B3 (+ linhas de compra/venda gravadas pelo botão ±)
     │       └── backups/            ← Cópia da planilha antes de cada gravação (30 últimas, fora do git)

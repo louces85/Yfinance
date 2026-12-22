@@ -880,32 +880,20 @@ Zona de compra Bazin, mas sem desconto patrimonial (preço > VPA).
 
 ---
 
-### 8.4 Selo Buffett ★ — Excelência de Negócio
+### 8.4 Selo Buffett ★ — Excelência de Negócio (Adaptado por Arquétipo)
 
 ```python
-is_buffett_seal = (
-    buffett_moat.get("score", 0) >= 7           # Moat FORTE
-    and buffett_cf.get("fcf_quality_ok", False)  # FCF/Lucro >= 80%
-    and buffett_cf.get("owner_earnings_positivo", False)  # OE > 0
-)
+# Bancos (FIN_BANCOS_SEG): não utilizam FCF industrial; exigem ROE >= 15% + VPA > 0 + PL/Ativo >= 6%
+# Concessões reguladas (UTILITIES_CONCESSOES): toleram ciclo de CapEx com FCF/Lucro >= 60% e DL/EBITDA <= 3,5
+# Demais arquétipos: Moat >= 7 + FCF/Lucro >= 80% + Owner Earnings > 0
 ```
-Pode coexistir com qualquer medalha ou mesmo com zona CARO.
+Pode coexistir com qualquer medalha ou mesmo com quadrante `CARO`.
 
 ---
 
-### 8.5 Filtro BEST — Setores Barsi
+### 8.5 Filtro BEST — Setores Barsi (`decision_service._is_best`)
 
-```python
-def _is_best(sector_info):
-    sub = sector_info.get("subsetor", "")
-    seg = sector_info.get("segmento", "")
-
-    if seg == "Bancos":            return True  # B — Bancos
-    if sub == "Energia Elétrica":  return True  # E — Elétricas
-    if sub == "Água e Saneamento": return True  # S — Saneamento
-    if sub == "Previdência e Seguros" or "Segur" in seg: return True  # S — Seguros
-    return False
-```
+Inclui **Bancos**, **Energia Elétrica (Geração/Distribuição/Transmissão)**, **Água e Saneamento** e **Previdência/Seguros** (além de resseguradoras/corretoras de seguros do segmento).
 
 ---
 
@@ -987,21 +975,22 @@ def _is_best(sector_info):
 | Threshold amarelo (frontend) | ≥ 45 |
 | Threshold vermelho (frontend) | < 45 |
 
-### DCF — Valor Intrínseco
+### Motores de Preço Justo em Moeda Real & Reverse DCF (`valuation_engines.py`)
 
 | Parâmetro | Valor | Constante |
 |-----------|-------|-----------|
-| Taxa de desconto | 10% a.a. | `DCF_DISCOUNT_RATE = 0.10` |
-| Crescimento terminal | 3,5% | `DCF_TERMINAL_GROWTH = 0.035` |
-| Horizonte de projeção | 10 anos | `DCF_PROJECTION_YEARS = 10` |
-| Cap crescimento — MOAT FORTE | 15% | `DCF_MOAT_CAP_FORTE = 0.15` |
-| Cap crescimento — MOAT MODERADO | 10% | `DCF_MOAT_CAP_MODERADO = 0.10` |
-| Cap crescimento — MOAT FRACO | 5% | `DCF_MOAT_CAP_FRACO = 0.05` |
-| FCF penalty — sem dados | 75% | hardcoded |
-| FCF penalty — FCF negativo | 50% | hardcoded |
-| Display MoS mínimo | "< −200%" | display cap frontend |
-| MoS verde (boa margem) | ≥ 20% | frontend threshold |
-| MoS amarelo (estreita) | 0–20% | frontend threshold |
+| Prêmio de risco acionário real BR | 4,25% a.a. | `ERP_BR_REAL = 0.0425` |
+| Piso / Teto de `Ke` real | 7,5% – 16,5% | `KE_REAL_MIN = 0.075`, `KE_REAL_MAX = 0.165` |
+| Prêmio de iliquidez Small Cap (`< R$ 2M/dia`) | +1,00 p.p. | `SMALL_CAP_ILLIQ_PREMIUM = 0.010` |
+| Crescimento real terminal (geral / cíclicas) | 1,5% / 1,0% | `DCF_REAL_TERMINAL_GROWTH = 0.015`, `DCF_CYCLE_TERMINAL_GROWTH = 0.010` |
+| Teto de crescimento real 5a por Moat | `FORTE 10%`, `MOD 6,5%`, `FRACO 3%` | `DCF_REAL_MOAT_CAP` |
+| Domínio de busca do Reverse DCF real | `[-30%, +40%]` | `REVERSE_DCF_LO = -0.30`, `REVERSE_DCF_HI = 0.40` |
+| Truncamento de reservas no Bazin | `1,40 × mediana_5a` | `BAZIN_SPIKE_TRUNC_MULT = 1.40` |
+| Guarda de deterioração presente (`BBAS3`) | `< 0,80 × histórico` | `BAZIN_DETERIORATION_RATIO = 0.80` |
+| Limiar de queda severa / alerta no Pulso YoY | `-25%` / `-5%` | `PULSE_YOY_SEVERE_DROP = -0.25`, `PULSE_YOY_WARN_DROP = -0.05` |
+| Limiar de acumulação institucional `IAS` | `>= 55 / 100` | `IAS_ACCUMULATION_MIN = 55.0` |
+| Escada de montagem por perfil | `30% / 40% / 30%` | `TRANCHE_SPLITS = (0.30, 0.40, 0.30)` |
+| Pesos-alvo sugeridos por tier | `CORE 7,5%`, `SOLID 5,0%`, `CYCLICAL 3,0%` | `POSITION_TARGET_WEIGHTS` |
 
 ### Técnico/Liquidez
 

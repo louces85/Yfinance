@@ -1047,20 +1047,20 @@ td:first-child  { color: var(--muted); font-size: 12px; }
       <th data-col="#">#</th>
       <th data-col="ticker" class="col-ticker">Ativo</th>
       <th data-col="price_now">Preço (R$)</th>
-      <th data-col="dy_real" title="DY Real — dividendo médio de 5 anos (ponderado por recência) ÷ preço atual">DYR (%)</th>
-      <th data-col="price_target_6pct">Alvo Bazin (R$)</th>
+      <th data-col="dy_real" title="DY Sustentável em moeda real — dividendo recorrente sustentável (IPCA, truncado contra reservas) ÷ preço atual">DYR (%)</th>
+      <th data-col="price_target_6pct" title="Alvo Bazin Sustentável (6%) + Índice de Convergência (0/3 a 3/3). Passe o mouse para ver a Banda de Preço Justo (Piso | Base | Teto)">Alvo Bazin (R$)</th>
       <th data-col="gain_pct">Potencial (%)</th>
       <th data-col="price_min_6m">Mín. 6m (R$)</th>
       <th data-col="price_max_6m">Máx. 6m (R$)</th>
       <th data-col="p_now_p_min">Dist. Mín.</th>
       <th data-col="weighted_score">Score</th>
-      <th data-col="unified_rank" title="Ranking unificado Buffett×Barsi×Bazin (0-100). Pondera Score 30%, MOAT 20%, Saúde 20%, DY 15%, FCF/L 10%, Payout 5%. Penaliza Owner Earnings negativo e FCF negativo.">BRank</th>
+      <th data-col="unified_rank" title="Ranking unificado Buffett×Barsi×Bazin (0-100). Pondera Score 30%, MOAT 20%, Saúde 20%, DY 15%, FCF/L 10%, Payout 5%. Penaliza Owner Earnings negativo, FCF negativo e deterioração no ano corrente.">BRank</th>
       <th data-col="buffett_moat_score">MOAT</th>
       <th data-col="piotroski_score" class="col-zone">Saúde</th>
       <th data-col="fcf_lucro_ratio" title="FCF/Lucro — qualidade do lucro (Buffett). ≥ 80% = verde" style="text-align:left">FCF/L</th>
-      <th data-col="accumulation_score">Acum. 6m (%)</th>
-      <th data-col="accumulation_30d_days">Acum. 30d (%)</th>
-      <th data-col="zone" class="col-zone">Sinal</th>
+      <th data-col="ias_score" title="Institutional Accumulation Score (0–100 EOD): mede absorção institucional (UDVR 21d, OBV 21d, CMF 20d e contração ATR). ≥ 55 = acumulação relevante">Fluxo IAS</th>
+      <th data-col="current_year_yoy_pct" title="Pulso do Ano Corrente: variação YoY sign-safe do lucro líquido nos trimestres do ano / TTM">Pulso Ano</th>
+      <th data-col="zone" class="col-zone" title="Confluência Valor × Momento (clique no badge para abrir o gráfico técnico)">Sinal</th>
     </tr>
   </thead>
   <tbody id="tbody"></tbody>
@@ -1684,7 +1684,7 @@ function renderTable() {
       </td>
       <td>${fmt2(s.price_now)}</td>
       <td class="pos">${s.dy_real != null ? s.dy_real.toFixed(2) : nd()}</td>
-      <td>${fmt2(s.price_target_6pct)}</td>
+      <td>${_renderBazinTargetCell(s)}</td>
       <td class="${gainClass}">${s.gain_pct != null && s.gain_pct >= 0 ? '+' + s.gain_pct.toFixed(2) : nd()}</td>
       <td>${fmt2(s.price_min_6m)}</td>
       <td>${fmt2(s.price_max_6m)}</td>
@@ -1711,11 +1711,87 @@ function renderTable() {
       <td style="text-align:left" title="FCF/Lucro ${s.fcf_lucro_ratio != null ? Math.round(s.fcf_lucro_ratio*100)+'%' : 'indisponível'} — qualidade do lucro. ≥ 80% = benchmark Buffett">
         ${s.fcf_lucro_ratio == null ? nd() : s.fcf_lucro_ratio >= 0.80 ? '<span style="color:var(--green-s);font-size:20px;font-weight:700">✓</span>' : '❌'}
       </td>
-      <td style="color:${accColor(s.accumulation_score)};font-weight:600">${s.accumulation_score != null ? s.accumulation_score.toFixed(1) : nd()}</td>
-      <td style="color:${accRecentColor(s.accumulation_30d_days, s.accumulation_30d_total)};font-weight:600">${s.accumulation_30d_days != null && s.accumulation_30d_total > 0 ? (s.accumulation_30d_days / s.accumulation_30d_total * 100).toFixed(1) : nd()}</td>
+      <td style="text-align:center">${_renderIasCell(s)}</td>
+      <td style="white-space:nowrap">${_renderPulseCell(s)}</td>
       <td class="col-zone"><span class="badge ${quadrantBadgeClass(s)}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${s.ticker}')" title="${quadrantTip(s)}">${quadrantSignalLbl(s)}</span></td>
     </tr>`;
   }).join('');
+}
+
+function _renderBazinTargetCell(s) {
+  const tgt = fmt2(s.price_target_6pct);
+  if (s.convergence_score == null && s.intrinsic_value == null) return tgt;
+  const sc = s.convergence_score != null ? s.convergence_score : null;
+  const col = sc != null ? (sc >= 2 ? 'var(--green-s)' : sc === 1 ? 'var(--yellow)' : 'var(--muted)') : 'var(--muted)';
+  const bg  = sc != null ? (sc >= 2 ? 'rgba(57,211,83,.14)' : sc === 1 ? 'rgba(210,153,34,.14)' : 'rgba(139,148,158,.12)') : 'rgba(139,148,158,.12)';
+  const tipLines = [];
+  if (s.price_target_6pct != null) tipLines.push(`Alvo Bazin Sustentável (6%): R$ ${s.price_target_6pct.toFixed(2)}`);
+  if (s.intrinsic_value != null) {
+    const band = (s.fair_floor != null && s.fair_ceiling != null)
+      ? ` (Piso R$ ${s.fair_floor.toFixed(2)} · Teto R$ ${s.fair_ceiling.toFixed(2)})`
+      : '';
+    tipLines.push(`Preço Justo Base: R$ ${s.intrinsic_value.toFixed(2)}${band}`);
+  }
+  if (s.margin_of_safety != null) {
+    const mosTxt = s.margin_of_safety < -200 ? '< −200%' : `${s.margin_of_safety >= 0 ? '+' : ''}${s.margin_of_safety.toFixed(1)}%`;
+    tipLines.push(`Margem de Segurança VI: ${mosTxt}`);
+  }
+  if (s.g_implied_real_pct != null) {
+    tipLines.push(`g implícito real (Rev. DCF): ${s.g_implied_real_pct >= 0 ? '+' : ''}${s.g_implied_real_pct.toFixed(1)}% a.a.`);
+  }
+  if (sc != null) tipLines.push(`Convergência: ${sc}/3 pilares (Renda · VI/RevDCF · Relativo)`);
+  const tipAttr = tipLines.length ? ` data-tip="${tipLines.join('\n').replace(/"/g, '&quot;')}"` : '';
+  const badge = sc != null
+    ? `<span style="margin-left:4px;padding:1px 4px;border-radius:4px;font-size:9px;font-weight:700;color:${col};background:${bg}">${sc}/3</span>`
+    : '';
+  return `<span${tipAttr}>${tgt}${badge}</span>`;
+}
+
+function _renderIasCell(s) {
+  if (s.ias_score == null) {
+    if (s.accumulation_score != null) {
+      return `<span style="color:${accColor(s.accumulation_score)};font-weight:600" title="Acumulação Barsi 6m: ${s.accumulation_score.toFixed(1)}%">${s.accumulation_score.toFixed(0)}</span>`;
+    }
+    return nd();
+  }
+  const v = s.ias_score;
+  const col = v >= 55 ? '#39d353' : v >= 40 ? '#d29922' : '#8b949e';
+  const ic = s.ias_components || {};
+  const lines = [
+    `Fluxo Institucional IAS: ${v.toFixed(1)}/100 (barras fechadas EOD)`,
+    `• UDVR 21d (saldo comprador): ${(ic.udvr || 0).toFixed(1)}/30`,
+    `• OBV 21d (absorção no suporte): ${(ic.obv || 0).toFixed(1)}/30`,
+    `• CMF 20d (fechamento superior): ${(ic.cmf || 0).toFixed(1)}/20`,
+    `• Contração ATR (secagem oferta): ${(ic.atr_contraction || 0).toFixed(1)}/20`,
+  ];
+  if (s.accumulation_score != null) {
+    lines.push(`Acumulação silenciosa 6m (Barsi): ${s.accumulation_score.toFixed(1)}%`);
+  }
+  return `<span style="color:${col};font-weight:700" data-tip="${lines.join('\n').replace(/"/g, '&quot;')}">${Math.round(v)}</span>`;
+}
+
+function _renderPulseCell(s) {
+  const st = s.current_year_status;
+  if (!st || st === 'SEM_DADOS') return nd();
+  const dot = st === 'FORTE' ? '🟢' : st === 'ATENCAO' ? '🟡' : '🔴';
+  const col = st === 'FORTE' ? 'var(--green-s)' : st === 'ATENCAO' ? 'var(--yellow)' : 'var(--red)';
+  const per = s.current_year_label ? `${s.current_year_label} ` : '';
+  const state = s.current_year_state || '';
+  const yoy = s.current_year_yoy_pct;
+  let valTxt = '—';
+  if (state === 'VIRA_PREJUIZO' || state === 'APROFUNDA_PREJUIZO') {
+    valTxt = 'Prej.';
+  } else if (state === 'TURNAROUND') {
+    valTxt = 'Virada';
+  } else if (yoy != null) {
+    valTxt = `${yoy >= 0 ? '+' : ''}${Math.round(yoy)}%`;
+  }
+  const tip = [
+    `Pulso do Ano Corrente: ${st}${state ? ' (' + state + ')' : ''}`,
+    `Período avaliado: ${s.current_year_label || 'TTM'}`,
+    yoy != null ? `Lucro YoY sign-safe: ${yoy >= 0 ? '+' : ''}${yoy.toFixed(1)}%` : null,
+  ].filter(Boolean).join('\n');
+  return `<span style="font-size:11px;font-weight:600;color:${col}" data-tip="${tip.replace(/"/g, '&quot;')}">${dot} <span style="color:var(--muted);font-weight:500">${per}</span>${valTxt}</span>`;
 }
 
 function zoneLbl(z) {
@@ -2120,29 +2196,68 @@ async function silentRefresh() {
 setInterval(silentRefresh, 5 * 60 * 1000);
 
 // ─── MODAL LOGIC ──────────────────────────────────────────────────
-const FLAG_LABELS = {
-  dy_ok:               'DY real ≥ 6%',
-  abaixo_target_6pct:  'Preço ≤ Target 6%',
-  abaixo_target_8pct:  'Preço ≤ Target 8%',
-  p_vp_ok:             'P/VP ≤ 1.5',
-  abaixo_vpa:          'Preço ≤ VPA',
-  p_l_ok:              'P/L entre 0 e 15',
-  graham_combo_ok:     'P/L × P/VP ≤ 22.5 (Graham)',
-  dl_pl_ok:            'Dívida Líq./PL ≤ 1',
-  dl_ebitda_ok:        'Dívida Líq./EBITDA ≤ 3',
-  liquidez_corrente_ok:'Liquidez Corrente ≥ 2 (Graham)',
-  margem_ebit_ok:      'Margem EBIT ≥ 10%',
-  margem_liq_ok:       'Margem Líquida ≥ 10%',
-  roe_ok:              'ROE ≥ 10%',
-  roic_ok:             'ROIC ≥ 10%',
-  cagr_receita_ok:     'CAGR Receita 5a ≥ 5%',
-  cagr_lucro_ok:       'CAGR Lucro 5a ≥ 5%',
-  payout_ok:           'Payout 40–80% (Bazin)',
-  dividendo_crescente_ok: 'Dividendo crescente (5 anos)',
-  liquidez_diaria_ok:  'Liquidez diária ≥ R$200k',
-  passivo_ativo_ok:    'Passivo/Ativo ≤ 1',
-  accumulation_ok:     'Acumulação silenciosa ≥ 50% (Barsi)',
+const ARCHETYPE_NAMES = {
+  FIN_BANCOS_SEG:       'Bancos & Seguros Balanço',
+  FIN_FEE_HOLDING:      'Seguradoras Leves / Bolsa / Holdings',
+  UTILITIES_CONCESSOES: 'Elétricas, Saneamento & Concessões',
+  CICLICAS_COMMODITIES: 'Cíclicas & Commodities',
+  COMPOUNDERS_GERAL:    'Compounders & Geral',
 };
+
+const FLAG_LABELS = {
+  dy_ok:                  'DY Sustentável ≥ 6%',
+  abaixo_target_6pct:     'Preço ≤ Target 6% Sustentável',
+  abaixo_target_8pct:     'Preço ≤ Target 8% Sustentável',
+  p_vp_ok:                'P/VP econômico ≤ 1,5',
+  abaixo_vpa:             'Preço ≤ VPA econômico',
+  p_l_ok:                 'P/L econômico entre 0 e 15',
+  graham_combo_ok:        'P/L × P/VP ≤ 22,5 (Graham)',
+  dl_pl_ok:               'Dívida Líq./PL ≤ 1,0',
+  dl_ebitda_ok:           'Dívida Líq./EBITDA ≤ 3,0',
+  liquidez_corrente_ok:   'Liquidez Corrente ≥ 2,0 (Graham)',
+  margem_ebit_ok:         'Margem EBIT ≥ 10%',
+  margem_liq_ok:          'Margem Líquida ≥ 10%',
+  roe_ok:                 'ROE ≥ 10%',
+  roic_ok:                'ROIC ≥ 10%',
+  cagr_receita_ok:        'CAGR Receita 5a ≥ 5%',
+  cagr_lucro_ok:          'CAGR Lucro 5a ≥ 5%',
+  payout_ok:              'Payout efetivo 40–80% (Bazin)',
+  dividendo_crescente_ok: 'Dividendo crescente (5 anos)',
+  liquidez_diaria_ok:     'Liquidez diária ≥ R$200k',
+  passivo_ativo_ok:       'Passivo/Ativo ≤ 0,65',
+  accumulation_ok:        'Acumulação silenciosa ≥ 50% (Barsi)',
+};
+
+function getFlagLabels(archetype) {
+  const out = Object.assign({}, FLAG_LABELS);
+  if (archetype === 'FIN_BANCOS_SEG') {
+    out.dl_pl_ok             = 'Solvência bancária: PL/Ativo 5%–55% com VPA > 0';
+    out.dl_ebitda_ok         = 'Capitalização saudável: PL/Ativo ≥ 5% e ROE ≥ 10%';
+    out.passivo_ativo_ok     = 'Estrutura bancária saudável: PL/Ativo ≥ 5%';
+    out.liquidez_corrente_ok = 'Geração bancária positiva (LPA > 0 e ROE > 0)';
+    out.margem_ebit_ok       = 'Margem Líquida ≥ 12% ou ROE ≥ 15% (intermediação)';
+    out.margem_liq_ok        = 'Margem Líquida ≥ 10% ou ROA ≥ 1,0%';
+    out.roic_ok              = 'ROA ≥ 1,0% ou ROE ≥ 15% (eficiência bancária)';
+    out.payout_ok            = 'Payout efetivo 25–85% (bancos)';
+  } else if (archetype === 'FIN_FEE_HOLDING') {
+    out.dl_pl_ok             = 'DL/PL ≤ 1,0 ou PL/Ativo ≥ 40% (baixa alavancagem)';
+    out.dl_ebitda_ok         = 'DL/EBITDA ≤ 3,0 ou PL/Ativo ≥ 40%';
+    out.passivo_ativo_ok     = 'Passivo/Ativo ≤ 0,70 ou PL/Ativo ≥ 30%';
+    out.liquidez_corrente_ok = 'Liq. Corrente ≥ 1,2 ou PL/Ativo ≥ 45%';
+    out.margem_ebit_ok       = 'Margem EBIT ≥ 10% (ou ROE ≥ 15% em holding MEP)';
+    out.margem_liq_ok        = 'Margem Líquida ≥ 10% (ou ROE ≥ 12% em holding MEP)';
+    out.roic_ok              = 'ROIC ≥ 10% ou ROE ≥ 15%';
+    out.payout_ok            = 'Payout efetivo 40–95% (seguradora leve / holding)';
+  } else if (archetype === 'UTILITIES_CONCESSOES') {
+    out.dl_pl_ok             = 'Dívida Líq./PL ≤ 2,2 (concessões reguladas)';
+    out.dl_ebitda_ok         = 'Dívida Líq./EBITDA saneado ≤ 4,0 (concessões)';
+    out.passivo_ativo_ok     = 'Passivo/Ativo ≤ 0,80 (concessões)';
+    out.liquidez_corrente_ok = 'Liquidez Corrente ≥ 1,0 (receita contratada)';
+    out.roic_ok              = 'ROIC ≥ 8% ou ROE ≥ 14% (concessão regulada)';
+    out.payout_ok            = 'Payout efetivo 40–95% (cash cow regulada)';
+  }
+  return out;
+}
 
 const IND_CONF = [
   ['dy',                    'DY (indicador)',    v => v != null ? v.toFixed(2) + '%' : nd()],
@@ -2211,9 +2326,9 @@ async function openDetail(ticker, e) {
   renderElementCard(ticker, effectiveDec, valRes);
   renderPriceCards(effectiveDec, valRes);
   renderPositionPlan(valRes.position_plan || null, valRes, effectiveDec);
-  renderCriteria(valRes.flags || {});
+  renderCriteria(valRes.flags || {}, valRes.archetype);
   renderIndicators(valRes.indicators || {});
-  renderPiotroski(valRes.piotroski || null);
+  renderPiotroski(valRes.piotroski || null, valRes.archetype);
   renderBuffettMoat(valRes.buffett_moat || null, valRes, window._currentFinRef);
   renderDivChart(histRes, null);
 
@@ -2255,18 +2370,30 @@ async function openDetail(ticker, e) {
 // (usado para ativos da carteira que não passaram no screening)
 function _decFromVal(ticker, val) {
   if (!val || val.error) return { ticker };
-  const ws = val.weighted_score || {};
-  const pio = val.piotroski || {};
+  const ws   = val.weighted_score || {};
+  const pio  = val.piotroski || {};
   const moat = val.buffett_moat || {};
-  const ind = val.indicators || {};
+  const ind  = val.indicators || {};
+  const fvb  = val.fair_value_band || {};
+  const dcf  = val.dcf || {};
+  const rdcf = val.reverse_dcf || {};
+  const conv = val.convergence || {};
+  const cy   = val.current_year || {};
   return {
     ticker,
     archetype:            val.archetype || null,
     zone:                 val.zone,
+    quadrant:             val.quadrant || null,
     price_now:            val.price_now,
     price_target_6pct:    val.price_target_6pct,
     price_target_8pct:    val.price_target_8pct,
     price_target_5pct:    val.price_target_5pct,
+    intrinsic_value:      fvb.base ?? dcf.intrinsic_value ?? null,
+    fair_floor:           fvb.floor ?? null,
+    fair_ceiling:         fvb.ceiling ?? null,
+    margin_of_safety:     dcf.margin_of_safety ?? null,
+    g_implied_real_pct:   rdcf.g_implied_real_pct ?? null,
+    convergence_score:    conv.score ?? null,
     price_min_6m:         val.price_min_6m,
     price_max_6m:         val.price_max_6m,
     gain_pct:             val.gain_pct_to_target,
@@ -2276,9 +2403,16 @@ function _decFromVal(ticker, val) {
     payout_fcf:           val.payout_fcf,
     payout_divergencia:   val.payout_divergencia,
     accumulation_score:   val.accumulation_score,
+    ias_score:            val.ias_score ?? null,
+    ias_components:       val.ias_components ?? null,
+    current_year_status:  cy.status ?? null,
+    current_year_state:   cy.state ?? null,
+    current_year_label:   cy.period_label ?? null,
+    current_year_yoy_pct: cy.lucro_ytd_yoy_pct ?? null,
     p_now_p_min:          val.p_now_p_min,
     avg_dividends_5y:     val.avg_dividends_5y,
     dividend_sustainable: val.dividend_sustainable ?? null,
+    bazin_deteriorating:  !!val.bazin_deteriorating,
     weighted_score:       ws.score,
     piotroski_score:      pio.score,
     piotroski_label:      pio.label,
@@ -2558,28 +2692,39 @@ function generateReport() {
   const trendIcon = t => ({ CRESCENDO: '↗ CRESCENDO', CAINDO: '↘ CAINDO', ESTAVEL: '→ ESTÁVEL' }[t] || t || '—');
 
   // Section: Identificação
+  const arqCode = val.archetype || dec.archetype || 'COMPOUNDERS_GERAL';
+  const arqName = ARCHETYPE_NAMES[arqCode] || arqCode;
+  const fvbRpt  = val.fair_value_band || {};
+  const rdcfRpt = val.reverse_dcf || {};
+  const convRpt = val.convergence || {};
+  const cyRpt   = val.current_year || {};
   const sIdent = `
     <div class="rpt-section">
       <div class="rpt-section-title">Identificação</div>
       ${row('Empresa', (val.companyname || ind.companyname || ticker).toUpperCase())}
-      ${row('Setor', ind.sector || dec.sector || '—')}
-      ${row('Segmento', ind.segmento || dec.segmento || '—')}
-      ${row('Zona', zoneLabel[dec.zone] || dec.zone || '—')}
+      ${row('Setor / Segmento', `${ind.sector || dec.sector || '—'} · ${ind.segmento || dec.segmento || '—'}`)}
+      ${row('Arquétipo Setorial', arqName)}
+      ${row('Sinal Operacional (Valor × Momento)', quadrantSignalLbl(dec))}
+      ${row('Zona Bazin Sustentável', zoneLabel[dec.zone] || dec.zone || '—')}
       ${row('Classificação (medalha)', medal)}
-      ${row('Selo Buffett ★', dec.is_buffett_seal ? '★ Sim (Moat FORTE + FCF qualidade + Owner Earnings +)' : 'Não')}
+      ${row('Selo Buffett ★', dec.is_buffett_seal ? '★ Sim (Moat FORTE + caixa/ROE sustentável)' : 'Não')}
     </div>`;
 
-  // Section: Preços e Targets
+  // Section: Preços, Banda de Preço Justo e Reverse DCF
+  const mosRpt = (val.dcf || {}).margin_of_safety ?? dec.margin_of_safety;
   const sPrecos = `
     <div class="rpt-section">
-      <div class="rpt-section-title">Preços e Targets</div>
-      ${row('Preço Atual', r(dec.price_now))}
-      ${row('Preço Médio 6 meses', r(hist.close_avg_6m))}
-      ${row('Target 6% (Bazin / Barsi)', r(dec.price_target_6pct))}
-      ${row('Target 8% (zona agressiva)', r(dec.price_target_8pct))}
-      ${row('Mínimo 6 meses (suporte)', r(dec.price_min_6m))}
-      ${row('Máximo 6 meses (resistência)', r(dec.price_max_6m))}
-      ${row('Potencial (upside até Target 6%)', pct(dec.gain_pct))}
+      <div class="rpt-section-title">Preços, Banda de Preço Justo &amp; Convergência</div>
+      ${row('Preço Atual', r(val.price_now ?? dec.price_now))}
+      ${row('Preço Justo Base (Moeda Real)', r(fvbRpt.base ?? dec.intrinsic_value))}
+      ${row('Banda de Preço Justo (Piso | Teto)', (fvbRpt.floor != null && fvbRpt.ceiling != null) ? `${r(fvbRpt.floor)}  |  ${r(fvbRpt.ceiling)}` : '—')}
+      ${row('Margem de Segurança VI', mosRpt != null ? pct(mosRpt) : '—')}
+      ${row('Crescimento Implícito Real (Reverse DCF)', rdcfRpt.g_implied_real_pct != null ? pct(rdcfRpt.g_implied_real_pct) : '—')}
+      ${row('Convergência de Valor', convRpt.score != null ? `${convRpt.score}/3 pilares` : '—')}
+      ${row('Target 6% (Bazin Sustentável)', r(val.price_target_6pct ?? dec.price_target_6pct))}
+      ${row('Target 8% (zona agressiva)', r(val.price_target_8pct ?? dec.price_target_8pct))}
+      ${row('Mínimo / Máximo 6 meses', `${r(dec.price_min_6m)}  /  ${r(dec.price_max_6m)}`)}
+      ${row('Potencial (upside até Target 6%)', pct(val.gain_pct_to_target ?? dec.gain_pct))}
       ${row('P / Pmin (proximidade da mínima)', dec.p_now_p_min != null ? dec.p_now_p_min.toFixed(3) : '—')}
     </div>`;
 
@@ -2588,39 +2733,43 @@ function generateReport() {
     `${y}: R$ ${v != null ? v.toFixed(4) : '—'}`).join(' | ');
   const sDivid = `
     <div class="rpt-section">
-      <div class="rpt-section-title">Dividendos</div>
-      ${row('DY Real (últimos 12m / preço atual)', p(dec.dy_real))}
-      ${row('Dividendo Médio 5 anos (base dos targets)', r(dec.avg_dividends_5y))}
+      <div class="rpt-section-title">Dividendos Sustentáveis</div>
+      ${row('DY Sustentável (recorrente em moeda real)', p(val.dy_real ?? dec.dy_real))}
+      ${row('DY Pago últimos 12m', p(val.dy_12m ?? dec.dy_12m))}
+      ${row('Dividendo Sustentável (base Bazin)', r(val.dividend_sustainable ?? dec.dividend_sustainable ?? dec.avg_dividends_5y))}
+      ${row('Dividendo Médio Nominal 5 anos', r(dec.avg_dividends_5y))}
       ${row('Dividendos últimos 12m', r(hist.dividends_sum_12m))}
-      ${row('Payout (% do lucro distribuído)', dec.payout != null ? dec.payout.toFixed(1) + '%' : '—')}
-      ${row('Payout FCF', dec.payout_fcf != null ? dec.payout_fcf.toFixed(1) + '%' : '—')}
-      ${row('Divergência Payout vs. Payout FCF', dec.payout_divergencia != null ? dec.payout_divergencia.toFixed(1) + ' p.p.' : '—')}
+      ${row('Payout Efetivo (% do lucro econômico)', (val.payout ?? dec.payout) != null ? (val.payout ?? dec.payout).toFixed(1) + '%' : '—')}
+      ${row('Payout FCF', (val.payout_fcf ?? dec.payout_fcf) != null ? (val.payout_fcf ?? dec.payout_fcf).toFixed(1) + '%' : '—')}
       ${row('Dividendo crescente (5 anos)', bool(hist.dividend_growing))}
-      ${row('Anos com dividendos', hist.years_with_dividends != null ? hist.years_with_dividends : '—')}
       ${row('Dividendos por ano', divByYear || '—')}
     </div>`;
 
-  // Section: Acumulação
+  // Section: Timing, Fluxo IAS & Pulso do Ano Corrente
   const volMedio = hist.volume_avg_6m != null
     ? Math.round(hist.volume_avg_6m).toLocaleString('pt-BR') + ' un.' : '—';
+  const iasRpt = val.ias_score ?? dec.ias_score;
   const sAcum = `
     <div class="rpt-section">
-      <div class="rpt-section-title">Acumulação (Barsi)</div>
-      ${row('Acumulação 6 meses (pressão compradora)', dec.accumulation_score != null ? dec.accumulation_score.toFixed(1) + '%' : '—')}
-      ${row('Acumulação 5 dias (recente)', acum5pct)}
+      <div class="rpt-section-title">Timing Institucional (IAS) &amp; Pulso do Ano Corrente</div>
+      ${row('Fluxo Institucional IAS (0–100 EOD)', iasRpt != null ? `${iasRpt.toFixed(1)} / 100` : '—')}
+      ${row('Acumulação Silenciosa 6m (Barsi)', dec.accumulation_score != null ? dec.accumulation_score.toFixed(1) + '%' : '—')}
       ${row('Volume Médio 6 meses', volMedio)}
+      ${row('Pulso do Ano Corrente', cyRpt.status ? `${cyRpt.status} (${cyRpt.state || '—'}) — ${cyRpt.period_label || 'TTM'}` : '—')}
+      ${row('Lucro YoY Ano Corrente (sign-safe)', cyRpt.lucro_ytd_yoy_pct != null ? pct(cyRpt.lucro_ytd_yoy_pct) : '—')}
     </div>`;
 
   // Section: Scores
   const sScores = `
     <div class="rpt-section">
       <div class="rpt-section-title">Scores e Qualidade</div>
+      ${row('BRank Unificado', (val.unified_rank ?? dec.unified_rank) != null ? Math.round(val.unified_rank ?? dec.unified_rank) + ' / 100' : '—')}
       ${row('Score Ponderado', dec.weighted_score != null ? dec.weighted_score.toFixed(1) + '%' : '—')}
       ${row('MOAT Buffett', dec.buffett_moat_score != null ? dec.buffett_moat_score + '/10 — ' + (dec.buffett_moat_label || '') : '—')}
       ${row('Saúde Piotroski F-Score', dec.piotroski_score != null ? dec.piotroski_score + '/9 — ' + (dec.piotroski_label || '') : '—')}
       ${row('FCF / Lucro (qualidade do caixa)', dec.fcf_lucro_ratio != null ? Math.round(dec.fcf_lucro_ratio * 100) + '%' : '—')}
       ${row('Critérios aprovados', approvedCount + ' / ' + totalFlags)}
-      ${row('Risco BEST (Barsi)', dec.is_best ? 'Sim (Banco/Seguro/Saneamento/Energia)' : 'Não')}
+      ${row('Setor BEST (Barsi)', dec.is_best ? 'Sim (Banco/Seguro/Saneamento/Energia/Transmissão)' : 'Não')}
     </div>`;
 
   // Section: Indicadores
@@ -2630,31 +2779,22 @@ function generateReport() {
       ${IND_CONF.map(([key, label, fmt]) => row(label, fmt(ind[key]))).join('')}
     </div>`;
 
-  // Section: Critérios (grid 2 colunas)
-  const criteriaRows = Object.entries(FLAG_LABELS).map(([key, label]) => {
+  // Section: Critérios (grid 2 colunas — adaptado ao arquétipo)
+  const rptFlagLabels = getFlagLabels(arqCode);
+  const criteriaRows = Object.entries(rptFlagLabels).map(([key, label]) => {
     const ok = flags[key] === true;
     return `<div class="${ok ? 'rpt-ci-ok' : 'rpt-ci-fail'}">${ok ? '✅' : '❌'} ${label}</div>`;
   }).join('');
   const sCrit = `
     <div class="rpt-section">
-      <div class="rpt-section-title">Critérios (${approvedCount}/${totalFlags} aprovados)</div>
+      <div class="rpt-section-title">Critérios (${approvedCount}/${totalFlags} aprovados — ${arqName})</div>
       <div class="rpt-criteria-grid">${criteriaRows}</div>
     </div>`;
 
-  // Section: Piotroski
-  const PIOTROSKI_LABELS_LOCAL = {
-    p1_lucro_positivo:    'P1 — Lucro líquido positivo (ROA > 0)',
-    p2_ebit_positivo:     'P2 — Fluxo de caixa operacional positivo',
-    p3_lucro_crescendo:   'P3 — ROA crescendo vs. ano anterior',
-    p4_baixa_alavancagem: 'P4 — Alavancagem DL/PL reduzindo',
-    p5_liq_corrente:      'P5 — Liquidez corrente melhorando',
-    p6_passivo_ativo:     'P6 — Sem novas ações emitidas',
-    p7_margens_expandindo:'P7 — Margem bruta melhorando',
-    p8_receita_crescendo: 'P8 — Giro do ativo crescendo',
-    p9_roe_forte:         'P9 — ROE ≥ 10%',
-  };
+  // Section: Piotroski (alinhado ao motor setorial)
+  const rptPioLabels = getPiotroskiLabels(arqCode);
   const pioFlags = pio.flags || {};
-  const pioRows = Object.entries(PIOTROSKI_LABELS_LOCAL).map(([key, label]) => {
+  const pioRows = Object.entries(rptPioLabels).map(([key, label]) => {
     const ok = pioFlags[key] === true;
     return `<div class="${ok ? 'rpt-ci-ok' : 'rpt-ci-fail'}">${ok ? '✅' : '❌'} ${label}</div>`;
   }).join('');
@@ -2664,8 +2804,9 @@ function generateReport() {
       <div class="rpt-criteria-grid">${pioRows}</div>
     </div>`;
 
-  // Section: Buffett Moat
-  const moatRows = Object.entries(MOAT_LABELS).map(([key, label]) => {
+  // Section: Buffett Moat (alinhado ao arquétipo)
+  const rptMoatLabels = getMoatLabels(arqCode);
+  const moatRows = Object.entries(rptMoatLabels).map(([key, label]) => {
     const ok = mflag[key] === true;
     return `<div class="${ok ? 'rpt-ci-ok' : 'rpt-ci-fail'}">${ok ? '✅' : '❌'} ${label}</div>`;
   }).join('');
@@ -3064,16 +3205,37 @@ function renderCharts(chartData, dec, val) {
     fill: false,
   });
 
-  const vi = val && val.dcf ? val.dcf.intrinsic_value : null;
+  const fvbChart = (val && val.fair_value_band) ? val.fair_value_band : {};
+  const vi = fvbChart.base != null ? fvbChart.base : (val && val.dcf ? val.dcf.intrinsic_value : dec.intrinsic_value);
   if (vi) priceDatasets.push({
-    label: 'VI (DCF)',
+    label: 'Preço Justo (Base)',
     data: labels.map(() => vi),
     borderColor: '#2dd4bf',
-    borderWidth: 1.5,
+    borderWidth: 1.8,
     borderDash: [8, 3],
     pointRadius: 0,
     fill: false,
   });
+  if (fvbChart.floor && fvbChart.ceiling && fvbChart.floor !== fvbChart.ceiling) {
+    priceDatasets.push({
+      label: 'Piso Justo',
+      data: labels.map(() => fvbChart.floor),
+      borderColor: 'rgba(45,212,191,.45)',
+      borderWidth: 1,
+      borderDash: [2, 4],
+      pointRadius: 0,
+      fill: false,
+    });
+    priceDatasets.push({
+      label: 'Teto Justo',
+      data: labels.map(() => fvbChart.ceiling),
+      borderColor: 'rgba(45,212,191,.45)',
+      borderWidth: 1,
+      borderDash: [2, 4],
+      pointRadius: 0,
+      fill: false,
+    });
+  }
 
   // Preço médio de compra — só para ativos em custódia (qualquer origem do modal)
   const pmCarteira = _portfolioAvgPrices[dec.ticker];
@@ -3209,13 +3371,17 @@ function renderChartsForPeriod(months) {
     btn.classList.toggle('active', +btn.dataset.months === months));
 }
 
-function renderCriteria(flags) {
+function renderCriteria(flags, archetype) {
+  const lblMap = getFlagLabels(archetype);
   const total = Object.keys(flags).length;
   const ok    = Object.values(flags).filter(Boolean).length;
+  const arqTag = archetype && ARCHETYPE_NAMES[archetype]
+    ? ` <span style="font-size:10px;color:var(--muted);font-weight:400">· ${ARCHETYPE_NAMES[archetype]}</span>`
+    : '';
   document.getElementById('critSummary').innerHTML =
-    `<span style="color:var(--green-s)">${ok}</span>/<span>${total}</span> critérios aprovados`;
+    `<span style="color:var(--green-s)">${ok}</span>/<span>${total}</span> critérios aprovados${arqTag}`;
 
-  document.getElementById('critList').innerHTML = Object.entries(FLAG_LABELS).map(([key, label]) => {
+  document.getElementById('critList').innerHTML = Object.entries(lblMap).map(([key, label]) => {
     const passed = flags[key] === true;
     return `<li class="criteria-item ${passed ? 'ci-ok' : 'ci-fail'}">
       <span class="ci-icon">${passed ? '✅' : '❌'}</span>
@@ -3234,31 +3400,56 @@ function renderIndicators(ind) {
 }
 
 const PIOTROSKI_LABELS = {
-  p1_lucro_positivo:     'P1 — Lucro Líquido positivo no ano mais recente',
-  p2_ebit_positivo:      'P2 — Margem EBIT > 0 (proxy CF operacional positivo)',
-  p3_lucro_crescendo:    'P3 — Lucro crescendo (ano mais recente > anterior)',
+  p1_lucro_positivo:     'P1 — Lucro Líquido positivo (TTM / ano mais recente)',
+  p2_ebit_positivo:      'P2 — Margem EBIT > 0 (operação positiva)',
+  p3_lucro_crescendo:    'P3 — Lucro em evolução positiva (YoY ano corrente / anual)',
   p4_baixa_alavancagem:  'P4 — DL/PL ≤ 0,5 (alavancagem conservadora)',
   p5_liq_corrente:       'P5 — Liq. Corrente ≥ 1,5 (cobertura de curto prazo)',
-  p6_passivo_ativo:      'P6 — Passivo/Ativo ≤ 0,4 (balanço conservador)',
+  p6_passivo_ativo:      'P6 — Passivo/Ativo ≤ 0,40 (balanço conservador)',
   p7_margens_expandindo: 'P7 — CAGR Lucro > CAGR Receita (margens se expandindo)',
-  p8_receita_crescendo:  'P8 — CAGR Receita > 0 (crescimento real de receita)',
+  p8_receita_crescendo:  'P8 — CAGR Receita > 0 (crescimento de receita)',
   p9_roe_forte:          'P9 — ROE ≥ 15% (rentabilidade forte)',
 };
 
-function renderPiotroski(piotroski) {
+function getPiotroskiLabels(archetype) {
+  const out = Object.assign({}, PIOTROSKI_LABELS);
+  if (archetype === 'FIN_BANCOS_SEG') {
+    out.p2_ebit_positivo      = 'P2 — ROE > 0 (intermediação lucrativa)';
+    out.p4_baixa_alavancagem  = 'P4 — Solvência bancária: PL/Ativo ≥ 7% e VPA > 0';
+    out.p5_liq_corrente       = 'P5 — Eficiência bancária: ROA ≥ 1,0% ou ROE ≥ 15%';
+    out.p6_passivo_ativo      = 'P6 — Rentabilidade estrutural: ROE ≥ 12% com VPA > 0';
+    out.p7_margens_expandindo = 'P7 — ROE resiliente vs mediana 4a ou CAGR Lucro ≥ 10%';
+    out.p8_receita_crescendo  = 'P8 — Crescimento de receita ou lucro (CAGR > 0)';
+  } else if (archetype === 'FIN_FEE_HOLDING') {
+    out.p2_ebit_positivo      = 'P2 — ROE > 0 (geração patrimonial positiva)';
+    out.p4_baixa_alavancagem  = 'P4 — DL/PL ≤ 0,5 ou PL/Ativo ≥ 45%';
+    out.p5_liq_corrente       = 'P5 — Liq. Corrente ≥ 1,2 ou PL/Ativo ≥ 45%';
+    out.p6_passivo_ativo      = 'P6 — Passivo/Ativo ≤ 0,60 ou PL/Ativo ≥ 40%';
+    out.p7_margens_expandindo = 'P7 — ROE resiliente vs mediana 4a ou margens expandindo';
+    out.p8_receita_crescendo  = 'P8 — Crescimento de receita ou lucro (CAGR > 0)';
+  } else if (archetype === 'UTILITIES_CONCESSOES') {
+    out.p4_baixa_alavancagem  = 'P4 — DL/EBITDA saneado ≤ 3,5 ou DL/PL ≤ 1,5';
+    out.p5_liq_corrente       = 'P5 — Liq. Corrente ≥ 1,0 (concessão regulada)';
+    out.p6_passivo_ativo      = 'P6 — Passivo/Ativo ≤ 0,75 (concessão regulada)';
+  }
+  return out;
+}
+
+function renderPiotroski(piotroski, archetype) {
   const box = document.getElementById('piotroskiBox');
   if (!piotroski || !piotroski.flags) {
     box.innerHTML = '<div style="color:var(--muted);padding:12px">Dados indisponíveis</div>';
     return;
   }
   const { score, score_max, label, flags } = piotroski;
+  const pioMap = getPiotroskiLabels(archetype);
   box.innerHTML = `
     <div style="padding:10px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)">
       <span class="piotr-badge piotr-${label}" style="font-size:10px;padding:2px 6px">${score}/${score_max} — ${label}</span>
-      <span style="color:var(--muted);font-size:11px">Saúde financeira da empresa (Ref. Piotroski)</span>
+      <span style="color:var(--muted);font-size:11px">Saúde financeira adaptada ao setor (Ref. Piotroski)</span>
     </div>
     <ul class="criteria-list" style="padding:8px 12px 4px">
-      ${Object.entries(PIOTROSKI_LABELS).map(([key, lbl]) => {
+      ${Object.entries(pioMap).map(([key, lbl]) => {
         const passed = flags[key] === true;
         return `<li class="criteria-item ${passed ? 'ci-ok' : 'ci-fail'}">
           <span class="ci-icon">${passed ? '✅' : '❌'}</span>
@@ -3278,6 +3469,30 @@ const MOAT_LABELS = {
   moat_receita_crescendo:'CAGR Receita 5a ≥ 5%',
   moat_div_crescente:    'Dividendo crescente (5 anos)',
 };
+
+function getMoatLabels(archetype) {
+  const out = Object.assign({}, MOAT_LABELS);
+  if (archetype === 'FIN_BANCOS_SEG') {
+    out.moat_margem_bruta      = 'Spread / Escala bancária: ROA ≥ 1,3% ou ROE ≥ 18% (peso 2)';
+    out.moat_margem_liquida    = 'Margem Líquida ≥ 15% ou ROA ≥ 1,4%';
+    out.moat_roe               = 'ROE ≥ 18% (peso 2 — franquia bancária líder)';
+    out.moat_roic              = 'ROA ≥ 1,5% ou ROE ≥ 20%';
+    out.moat_baixa_divida      = 'Capitalização sólida: PL/Ativo ≥ 8% com VPA > 0';
+    out.moat_receita_crescendo = 'CAGR Receita ≥ 5% (ou CAGR Lucro ≥ 8% / div. crescente)';
+  } else if (archetype === 'FIN_FEE_HOLDING') {
+    out.moat_margem_bruta      = 'Margem Bruta ≥ 40% ou ROE ≥ 25% asset-light (peso 2)';
+    out.moat_margem_liquida    = 'Margem Líquida ≥ 20% (ou ROE ≥ 20% em holding MEP)';
+    out.moat_roic              = 'ROIC ≥ 15% ou ROE ≥ 22%';
+    out.moat_baixa_divida      = 'DL/PL ≤ 0,5 ou PL/Ativo ≥ 50%';
+    out.moat_receita_crescendo = 'CAGR Receita ≥ 5% (ou CAGR Lucro ≥ 8% / div. crescente)';
+  } else if (archetype === 'UTILITIES_CONCESSOES') {
+    out.moat_margem_bruta      = 'Margem Bruta ≥ 35% ou Margem EBITDA saneada ≥ 45% (peso 2)';
+    out.moat_roe               = 'ROE ≥ 18% (peso 2 — concessão de alta eficiência)';
+    out.moat_roic              = 'ROIC ≥ 11% ou ROE ≥ 18%';
+    out.moat_baixa_divida      = 'DL/PL ≤ 1,0 ou DL/EBITDA saneado ≤ 3,0';
+  }
+  return out;
+}
 
 function switchModalFinTab(mode) {
   window._finModalView = mode;
@@ -3675,7 +3890,7 @@ function renderBuffettMoat(moat, valArg, finArg) {
     </div>
     ${dataQualityBadge}
     <ul class="criteria-list" style="padding:8px 12px 4px">
-      ${Object.entries(MOAT_LABELS).map(([key, lbl]) => {
+      ${Object.entries(getMoatLabels(valObj.archetype)).map(([key, lbl]) => {
         const passed = flags[key] === true;
         const val    = MOAT_VALUES[key] || '';
         return `<li class="criteria-item ${passed ? 'ci-ok' : 'ci-fail'}" style="display:flex;align-items:center;justify-content:space-between">
@@ -3725,7 +3940,11 @@ function fmtBillions(v) {
 
 function renderDivChart(hist, ytdData) {
   const perYear = hist.dividends_per_year || {};
-  const avg5y   = hist.avg_dividends_5y   || 0;
+  const divSust = (_currentValRef && _currentValRef.dividend_sustainable != null && _currentValRef.dividend_sustainable > 0)
+    ? _currentValRef.dividend_sustainable
+    : null;
+  const avg5y   = divSust != null ? divSust : (hist.avg_dividends_5y || 0);
+  const projLbl = divSust != null ? 'Div. Sustentável' : 'média 5a';
   const years   = Object.keys(perYear).sort();
   const values  = years.map(y => perYear[y]);
   const n       = years.length;
@@ -3779,7 +3998,7 @@ function renderDivChart(hist, ytdData) {
 
   // Dataset 4 — referência da estimativa (sem barra, apenas legenda)
   const estimadaDs = {
-    label: `Projeção Estimada (média 5a): R$${avg5y.toFixed(2)}`,
+    label: `Projeção Estimada (${projLbl}): R$${avg5y.toFixed(2)}`,
     data: Array(n + 1).fill(null),
     backgroundColor: 'transparent',
     borderColor: '#8b949e',
@@ -5568,7 +5787,7 @@ function renderPortfolioTable() {
       : nd();
     return `<tr onclick="openDetail('${p.ticker}', event)">
       <td>${i + 1}</td>
-      <td class="col-ticker"><span class="pt-ticker-cell">${ptOpButton(p.ticker)}<span class="pt-ticker-name"><span class="ticker-link">${p.ticker}</span>${ptDivYtdCol(p)}${priceUnavailableIcon(p)}</span></span></td>
+      <td class="col-ticker"><span class="pt-ticker-cell">${ptOpButton(p.ticker)}<span class="pt-ticker-name"><span class="ticker-link">${p.ticker}</span>${_ptPulseDot(p)}${ptDivYtdCol(p)}${priceUnavailableIcon(p)}</span></span></td>
       <td>${p.qtd}</td>
       <td style="text-align:center;color:#fff">${_ptTotal > 0 && p.valor_atual != null ? (p.valor_atual / _ptTotal * 100).toFixed(1) : nd()}</td>
       <td>${fmtBRLv(p.preco_medio)}</td>
@@ -6044,27 +6263,41 @@ const _ptOpLabel = op => op.ticker + ' ' + (op.side === 'buy' ? 'compra' : 'vend
 //   pago < média → laranja (pago ÷ média) + azul (falta)
 //   pago ≥ média → verde (média ÷ pago) + dourado (excedente)
 //   sem média    → toda laranja;  nada a mostrar ou falha do yfinance → ''
+function _ptPulseDot(p) {
+  const st = p && p.current_year_status;
+  if (!st || st === 'SEM_DADOS') return '';
+  const col = st === 'FORTE' ? '#39d353' : st === 'ATENCAO' ? '#d29922' : '#f85149';
+  const yoy = p.current_year_yoy_pct != null
+    ? `${p.current_year_yoy_pct >= 0 ? '+' : ''}${p.current_year_yoy_pct.toFixed(1)}%`
+    : '—';
+  const tip = `Pulso do Ano Corrente: ${st}${p.current_year_state ? ' (' + p.current_year_state + ')' : ''}\nPeríodo ${p.current_year_label || 'TTM'}: Lucro YoY ${yoy}`;
+  return `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${col};margin-left:4px;vertical-align:middle" data-tip="${_ptEsc(tip)}"></span>`;
+}
+
 function ptDivYtdCol(p) {
-  const paid = p.div_ytd;
-  const avg  = p.avg_dividends_5y > 0 ? p.avg_dividends_5y : 0;
-  if (paid == null || (!avg && !(paid > 0))) return '';
+  const paid   = p.div_ytd;
+  const refDiv = (p.dividend_sustainable != null && p.dividend_sustainable > 0)
+    ? p.dividend_sustainable
+    : (p.avg_dividends_5y > 0 ? p.avg_dividends_5y : 0);
+  const refLbl = (p.dividend_sustainable != null && p.dividend_sustainable > 0) ? 'Dividendo sustentável' : 'Média 5 anos';
+  if (paid == null || (!refDiv && !(paid > 0))) return '';
   const lines = ['Proventos ' + new Date().getFullYear() + ' (por ação)'];
   let segs;
-  if (!avg) {
+  if (!refDiv) {
     segs = [['paid', 100]];
-    lines.push('Pago: ' + fmtBRL(paid), 'Sem média de 5 anos para comparar');
-  } else if (paid >= avg) {
-    const projPct = avg / paid * 100;
+    lines.push('Pago: ' + fmtBRL(paid), 'Sem base histórica para comparar');
+  } else if (paid >= refDiv) {
+    const projPct = refDiv / paid * 100;
     segs = [['proj', projPct], ['excess', 100 - projPct]];
-    lines.push('Pago: ' + fmtBRL(paid) + ' — superou a média',
-               'Excedente: +' + fmtBRL(paid - avg) + ' (+' + ((paid / avg - 1) * 100).toFixed(0) + '%)',
-               'Média 5 anos: ' + fmtBRL(avg));
+    lines.push('Pago: ' + fmtBRL(paid) + ' — superou a referência',
+               'Excedente: +' + fmtBRL(paid - refDiv) + ' (+' + ((paid / refDiv - 1) * 100).toFixed(0) + '%)',
+               refLbl + ': ' + fmtBRL(refDiv));
   } else {
-    const paidPct = paid / avg * 100;
+    const paidPct = paid / refDiv * 100;
     segs = [['paid', paidPct], ['rest', 100 - paidPct]];
-    lines.push('Pago: ' + fmtBRL(paid) + ' (' + Math.floor(paidPct) + '% da média)',
-               'Falta: ' + fmtBRL(avg - paid),
-               'Média 5 anos: ' + fmtBRL(avg));
+    lines.push('Pago: ' + fmtBRL(paid) + ' (' + Math.floor(paidPct) + '% da meta)',
+               'Falta: ' + fmtBRL(refDiv - paid),
+               refLbl + ': ' + fmtBRL(refDiv));
   }
   lines.push('Pela data ex (yfinance), como no modal');
   const html = segs.filter(s => s[1] > 0)

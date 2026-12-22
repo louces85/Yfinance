@@ -35,27 +35,27 @@ Cada item mostra: label / valor / variação % do dia (verde se positiva, vermel
 
 **Ordenação padrão:** `entry_priority` ASC (Confluência Valor × Momento: `Q3 Gatilho Ideal` → `Q2 Acumulação` → `Q4 Tendência`, empurrando `Q1 Faca Caindo` e `Veto Ano` para baixo) e desempate por `BRank` DESC e `p_now_p_min` ASC. Possui card **`1 Classe`** ativo por padrão para deduplicar `ON/PN/UNT` pela regra Barsi sem ocultar ativos da `Carteira`, `Favoritos` ou `Radar`.
 
-**Colunas:**
+**Colunas (Orçamento estrito de 17 colunas):**
 
-| Coluna | Campo JSON | Descrição |
-|--------|-----------|-----------|
-| `#` | índice | Posição no ranking |
-| `Ativo` | `ticker` | Ticker com ícones de medalhas e selos |
-| `Preço (R$)` | `price_now` | Preço atual (Google Finance, cache 30 min) |
-| `DYR (%)` | `dy_real` | DY Real: `avg_dividends_5y` ÷ preço atual × 100 — mesmo valor do card DY Real do modal (verde, como na sub-aba FIIs) |
-| `Alvo Bazin (R$)` | `price_target_6pct` | Preço justo pelo critério Bazin 6% |
-| `Potencial (%)` | `gain_pct` | Upside até o alvo Bazin |
-| `Mín. 6m (R$)` | `price_min_6m` | Mínimo de preço dos últimos 6 meses |
-| `Máx. 6m (R$)` | `price_max_6m` | Máximo de preço dos últimos 6 meses |
-| `Dist. Mín.` | `p_now_p_min` | Razão preço atual / mínimo 6m (barra colorida) |
-| `Score` | `weighted_score` | Score ponderado 0-100 (21 critérios binários) |
-| `BRank` | `unified_rank` | Ranking Unificado Buffett×Barsi×Bazin 0-100 |
-| `MOAT` | `buffett_moat_score` | Score Buffett Moat 0-10 |
-| `Saúde` | `piotroski_score` | Piotroski F-Score 0-9 |
-| `FCF/L` | `fcf_lucro_ratio` | FCF / Lucro Líquido (qualidade) |
-| `Acum. 6m (%)` | `accumulation_score` | % dias em acumulação Barsi |
-| `Acum. 30d` | `accumulation_30d_days` | Dias de acumulação último mês |
-| `Sinal` | `zone` | Badge colorido: COMPRA_FORTE / COMPRA / MONITORAR / CARO |
+| # | Coluna | Campo JSON (`data-col`) | Descrição |
+|---|--------|-------------------------|-----------|
+| 1 | `#` | `#` | Posição no ranking |
+| 2 | `Ativo` | `ticker` | Ticker + badge `+N` de classes irmãs (quando `1 Classe: ON`) + medalhas e selos |
+| 3 | `Preço (R$)` | `price_now` | Preço atual ao vivo (Google Finance → fallback yfinance → cache) |
+| 4 | `DYR (%)` | `dy_real` | DY Sustentável em moeda real: `dividend_sustainable ÷ price_now × 100` |
+| 5 | `Alvo Bazin (R$)` | `price_target_6pct` | Alvo Bazin Sustentável 6% + micro-badge **`0/3..3/3`** de Convergência (tooltip exibe Banda de Preço Justo `Piso | Base | Teto`, `MoS` e `g implícito`) |
+| 6 | `Potencial (%)` | `gain_pct` | Upside ao vivo até o Alvo Bazin Sustentável 6% |
+| 7 | `Mín. 6m (R$)` | `price_min_6m` | Mínimo de preço dos últimos 6 meses |
+| 8 | `Máx. 6m (R$)` | `price_max_6m` | Máximo de preço dos últimos 6 meses |
+| 9 | `Dist. Mín.` | `p_now_p_min` | Razão preço atual / mínimo 6m (barra colorida) |
+| 10 | `Score` | `weighted_score` | Score ponderado 0–100 (21 critérios adaptados ao arquétipo setorial) |
+| 11 | `BRank` | `unified_rank` | Ranking Unificado Buffett×Barsi×Bazin 0–100 |
+| 12 | `MOAT` | `buffett_moat_score` | Score Buffett Moat 0–10 (adaptado ao arquétipo) |
+| 13 | `Saúde` | `piotroski_score` | Piotroski F-Score 0–9 (adaptado ao arquétipo e sensível a TTM/YTD) |
+| 14 | `FCF/L` | `fcf_lucro_ratio` | FCF / Lucro Líquido (qualidade do lucro) |
+| 15 | **`Fluxo IAS`** | `ias_score` | Institutional Accumulation Score (`0–100 EOD`): `≥ 55` verde, `40–54` amarelo, `< 40` cinza; tooltip detalha `UDVR`, `OBV`, `CMF`, `ATR` e Acumulação 6m |
+| 16 | **`Pulso Ano`** | `current_year_yoy_pct` | Semáforo do Ano Corrente (`🟢/🟡/🔴` + período `1T..4T/6M/9M/TTM` + variação YoY *sign-safe* do lucro) |
+| 17 | `Sinal` | `zone` | Badge operacional Valor × Momento (`🎯 GATILHO`, `🧲 ACUMULAR`, `📈 TENDÊNCIA`, `🔪 FACA CAINDO`, `⛔ VETO ANO`, `◉ AGUARDAR`, `▲ ACIMA`); clique abre gráfico técnico |
 
 **Filtros disponíveis (Barra Superior `#screeningSummary` — Confluência Valor × Momento):**
 
@@ -73,7 +73,7 @@ Cada item mostra: label / valor / variação % do dia (verde se positiva, vermel
 | `BEST` | Setores Barsi | Bancos · Elétricas · Saneamento · Seguros · Transmissão |
 | `1 Classe` | `ON / OFF` | Deduplicação `ON/PN/UNT` pela regra Barsi (nunca oculta Carteira/Favoritos/Radar) |
 
-**Sort:** clique nos headers (`data-col` attribute) → toggle asc/desc. Default: `p_now_p_min ASC`.
+**Sort:** clique nos headers (`data-col` attribute) → toggle asc/desc. Default: `entry_priority ASC` (desempate por `BRank DESC` e `p_now_p_min ASC`).
 
 **Badge Sinal clicável:** clicar no badge COMPRA / FORTE / MONITORAR / CARO chama `openSwingChart(ticker)` com `event.stopPropagation()` — abre o modal de gráfico de indicadores técnicos sem abrir o modal de detalhe da ação. Clicar no restante da linha continua abrindo o modal de detalhe normalmente.
 
@@ -117,7 +117,8 @@ Renderizado por `renderCharts(chartData, dec, val)`. Períodos: 6m / 3m / 1m (bo
 | Target 8% | `#d29922` laranja | `[4,3]` | `dec.price_target_8pct` |
 | pMin 6m | `#a371f7` roxo | `[3,3]` | `dec.price_min_6m` |
 | Média Preço | `#8b949e` cinza | `[2,4]` | média dos closes do período |
-| **VI (DCF)** | `#2dd4bf` teal | `[8,3]` | `val.dcf.intrinsic_value` |
+| **Preço Justo (Base)** | `#2dd4bf` teal | `[8,3]` | `val.fair_value_band.base ?? val.dcf.intrinsic_value` |
+| **Piso / Teto Justo** | `rgba(45,212,191,.45)` | `[2,4]` | `val.fair_value_band.floor` / `.ceiling` |
 | **PM Carteira** | `#f778ba` rosa | contínua | `_portfolioAvgPrices[ticker]` |
 
 A linha **VI (DCF)** só é exibida quando o backend retorna o campo `dcf` com `intrinsic_value` válido. Ausente quando P·L é negativo ou indisponível.
@@ -173,23 +174,23 @@ Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.
 
 | Coluna | Campo JSON | Descrição |
 |--------|-----------|-----------|
-| `Ativo` | `ticker`, `div_ytd` | Ticker + mini-coluna de proventos do ano (ver abaixo) + ⚠ se `price_unavailable` |
+| `Ativo` | `ticker`, `div_ytd`, `current_year_status` | Ticker + ponto colorido de Pulso do Ano Corrente (`🟢/🟡/🔴`) + mini-coluna de proventos do ano (sobre `dividend_sustainable ?? avg_dividends_5y`) + ⚠ se `price_unavailable` |
 | `Qtd` | `qtd` | Quantidade de ações |
 | `PT %` | calculado | % do portfólio total (valor_atual / total_atual) |
 | `PM (R$)` | `preco_medio` | Preço médio de compra |
 | `Preço (R$)` | `preco_atual` | Preço atual |
-| `DYR (%)` | `dy_real` | DY Real com o preço da linha: `avg_dividends_5y` ÷ `preco_atual` × 100 (`_refresh_price_derived`, mesma fórmula do `decision_service`; vale também para FORA_CRITERIOS) |
+| `DYR (%)` | `dy_real` | DY Sustentável com o preço da linha (`dividend_sustainable ÷ preco_atual × 100`) |
 | `Investido (R$)` | `total_investido` | Total investido (Qtd × PM) |
 | `Valor (R$)` | `valor_atual` | Valor atual (Qtd × Preço) |
 | `Retorno (R$)` | `retorno` | Lucro/prejuízo em R$ |
 | `Retorno (%)` | `retorno_pct` | Lucro/prejuízo em % |
-| `DY s/PM (%)` | `dy_on_cost` | Dividend Yield sobre o PM |
-| `Score` | `weighted_score` | Score de qualidade (pill colorida) |
-| `BRank` | `unified_rank` | Ranking Unificado 0-100 (pill colorida) |
-| `MOAT` | `buffett_moat_score` | Moat score (pill colorida) |
-| `Saúde` | `piotroski_score` | Piotroski (badge colorido) |
+| `DY s/PM (%)` | `dy_on_cost` | Dividend Yield Sustentável sobre o PM |
+| `Score` | `weighted_score` | Score de qualidade adaptado ao arquétipo (pill colorida) |
+| `BRank` | `unified_rank` | Ranking Unificado 0–100 (pill colorida) |
+| `MOAT` | `buffett_moat_score` | Moat score adaptado ao arquétipo (pill colorida) |
+| `Saúde` | `piotroski_score` | Piotroski adaptado ao arquétipo (badge colorido) |
 | `FCF/L` | `fcf_lucro_ratio` | Qualidade do lucro (✓ ou ❌) |
-| `Sinal` | `zone` | Zona de preço atual |
+| `Sinal` | `quadrant` / `zone` | Badge operacional Valor × Momento (ou `Fora · <Sinal>` em `FORA_CRITERIOS`), mantendo estritas **18 colunas** |
 
 **DY sobre PM:** `avg_dividends_5y / preco_medio * 100` — yield que o investidor realmente recebe sobre o capital investido.
 
@@ -263,9 +264,9 @@ Renderizado por `renderPortfolioSummary(s)` em `index.html`. Exibido acima da ta
 | **Vendido no mês** | `GET /api/darf` (card `#ptDarfCard`, ver acima) | só na aba Ações; ocupa o resto da linha |
 
 **Detalhes do cálculo de dividendos:**
-- Ações: usa `avg_dividends_5y` (média ponderada por recência, últimos 5 anos)
+- Ações: usa `dividend_sustainable ?? avg_dividends_5y` (dividendo recorrente sustentável em moeda real; fallback para média 5 anos)
 - FIIs: usa `dividends_sum_12m` (soma real dos últimos 12 meses por cota)
-- `_divCalc(list)` reduz a lista somando `qtd × (avg_dividends_5y ?? dividends_sum_12m)`
+- `_divCalc(list)` reduz a lista somando `qtd × (dividend_sustainable ?? avg_dividends_5y ?? dividends_sum_12m)`
 
 **Tab-awareness:** `renderPortfolioSummary` detecta a aba ativa via `s === _acoesSummary` (referência). Ações → usa `portfolioData`; FIIs → usa `fiiData`. O card "Dividendos Est. Próx 12M" sempre combina os dois.
 
