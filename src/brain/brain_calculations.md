@@ -231,19 +231,22 @@ fcf_lucro_ratio = FCF / Lucro_Liquido
 
 ---
 
-### 7.8 Acumulação Silenciosa (Estratégia Barsi)
+### 7.8 Acumulação Institucional (`IAS 0–100`), Quadrantes Valor × Momento e 3 Tranches
 
-Barsi identifica o momento de compra observando quando preço E volume estão abaixo da média — "mãos fortes" acumulando silenciosamente.
+Além da acumulação silenciosa clássica de 6 meses (`Close < avg_6m` e `Volume < avg_6m`), o `swing_service.py` calcula diariamente sobre **barras fechadas EOD** (`_split_closed_bars`, corte `18:15 BRT`, `6 workers`) o **Institutional Accumulation Score (`IAS 0–100`)** com volumes winsorizados em `3,0 × mediana(V_63d)`:
+- **Bloco 1 — `UDVR_21` (`0–30 pts`):** razão entre volume em dias de alta e dias de queda nos últimos 21 pregões.
+- **Bloco 2 — `OBV_21` vs Preço (`0–30 pts`):** inclinação positiva de `OBV` próxima à média/suporte (` absorção institucional`).
+- **Bloco 3 — `CMF_20` (`0–20 pts`):** *Chaikin Money Flow* de 20 pregões com proteção estrita para `High == Low`.
+- **Bloco 4 — Contração `ATR_14 / SMA(ATR_14, 60)` (`0–20 pts`):** secagem de volatilidade fora de queda livre.
 
-**Acum. 6m:**
-```python
-cond = (Close < close_avg_6m) AND (Volume < volume_avg_6m)
-accumulation_score = (dias_cond_true / total_dias) * 100
-```
+**Partição Exaustiva Valor × Momento (`decision_service.classify_entry_quadrant`):**
+1. `Q3_GATILHO_IDEAL` (`priority = 1`): barato + virada técnica confirmada (`Setup A/B` ou `Close >= MA20` subindo com `MACD > 0`).
+2. `Q2_ACUMULACAO` (`priority = 2`): desconto relevante + absorção institucional (`IAS >= 55`, divergência RSI ou fora de `BAIXA`).
+3. `Q4_TENDENCIA` (`priority = 3`): margem positiva em tendência de `ALTA` (`MA20 > MA50`).
+4. `Q1_FACA_CAINDO` (`priority = 4`): tendência de `BAIXA` abaixo da `MA20` sem setup e `IAS < 55` (bloqueia compra precoce).
+5. `NEUTRO_AGUARDAR` (`priority = 4`), `CARO` (`priority = 5`) e `VETO_FUNDAMENTAL` (`priority = 6`).
 
-**Acum. 30d:** mesmo critério, janela de 1 mês.
-
-**Interpretação:** ≥ 60% Verde | 40–60% Amarelo | < 40% Cinza
+**Plano de 3 Tranches (`position_sizing_service.py`):** divide o saldo até o peso-alvo (`CORE 7,5%`, `SOLID 5,0%`, `CYCLICAL 3,0%`) em `30% / 40% / 30%` espaçados por `1,5 × ATR semanal`, separando lote padrão (`100` un. — `TICKER`) e fracionário (`TICKERF`) + guarda de isenção mensal DARF (`R$ 20.000/mês`).
 
 ---
 

@@ -175,9 +175,12 @@ YFINANCE_REFACTOR/
     │   ├── price_service.py        ← Preço atual via Google Finance (beta + legado + fallback yfinance)
     │   ├── history_fetcher.py      ← 6m preços + 5a dividendos + Buffett metrics
     │   ├── buffett_fetcher.py      ← Fase 2 (FCF/OE) e Fase 3 (tendências 4a)
-    │   ├── financials_fetcher.py   ← DRE + Balanço + FCF via StatusInvest (10 anos)
-    │   ├── valuation_calculator.py ← Motor principal: 21 critérios + 3 scores
-    │   ├── decision_service.py     ← Gera decision_stocks.json (30 min)
+    │   ├── financials_fetcher.py   ← DRE + Balanço + FCF via StatusInvest (10 anos) + trimestres 1T..4T
+    │   ├── fx_sanitizer.py         ← Conversão cambial USD→BRL e saneamento de EBITDA/D&A
+    │   ├── valuation_engines.py    ← 5 motores reais, Ponte EV→Ação/Unit, Bazin Sustentável e Reverse DCF
+    │   ├── valuation_calculator.py ← Motor principal: 5 arquétipos, 21 critérios, Pulso YoY e paridade live
+    │   ├── position_sizing_service.py ← Escada de 3 tranches (30/40/30), lote 100/F e guarda DARF R$ 20k
+    │   ├── decision_service.py     ← Confluência Valor × Momento (Quadrantes) + dedup ON/PN/UNT (30 min)
     │   ├── portfolio_service.py    ← Lê B3 XLS e calcula posições (consolidate = fonte única do PM)
     │   ├── portfolio_operations_service.py ← Botão ± da Carteira: prévia, gravação, diário e desfazer
     │   ├── darf_service.py         ← Vendido no mês: vendas de ações (Carteira ± + Swing) vs. limite de isenção

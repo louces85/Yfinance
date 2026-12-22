@@ -33,7 +33,7 @@ Cada item mostra: label / valor / variação % do dia (verde se positiva, vermel
 
 **Propósito:** Visão completa de todos os ativos monitorados, ranqueados e filtrados.
 
-**Ordenação padrão:** `p_now_p_min` ASC — ações mais próximas do suporte de 6 meses aparecem primeiro.
+**Ordenação padrão:** `entry_priority` ASC (Confluência Valor × Momento: `Q3 Gatilho Ideal` → `Q2 Acumulação` → `Q4 Tendência`, empurrando `Q1 Faca Caindo` e `Veto Ano` para baixo) e desempate por `BRank` DESC e `p_now_p_min` ASC. Possui card **`1 Classe`** ativo por padrão para deduplicar `ON/PN/UNT` pela regra Barsi sem ocultar ativos da `Carteira`, `Favoritos` ou `Radar`.
 
 **Colunas:**
 

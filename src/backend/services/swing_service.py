@@ -6,12 +6,22 @@ Atualização: uma vez por dia (daemon thread em api_server.py).
 """
 
 import math
+import os
+import statistics
+import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
+
 import yfinance
-from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import repositories.stock_repository as repo
 from config import rules
+
+_BRT = timezone(timedelta(hours=-3))
 
 
 # ---------------------------------------------------------------------------
@@ -493,29 +503,52 @@ def _pick_best_setup(ctx):
     return candidates[0]
 
 
-def analyze_ticker(ticker, closes, highs, lows, volumes):
-    """Entrada completa do swing_data.json para um ticker (com ou sem setup)."""
+def analyze_ticker(ticker, closes, highs, lows, volumes, last_closed_date=None):
+    """Entrada completa do swing_data.json para um ticker (com ou sem setup + IAS 0-100)."""
     ctx = build_context(closes, highs, lows, volumes)
+    ias = calc_ias(closes, highs, lows, volumes)
+    ma20_series = ctx.get("ma20") or []
+    ma20_now = ma20_series[-1] if ma20_series else None
+    ma20_prev5 = ma20_series[-6] if len(ma20_series) >= 6 else None
+    ma20_rising = bool(ma20_now is not None and ma20_prev5 is not None and ma20_now > ma20_prev5)
+    macd_hist_series = ctx.get("macd_hist") or []
+    macd_hist_now = macd_hist_series[-1] if macd_hist_series else None
+    atr14 = ctx.get("atr")
+    atr_weekly = round(atr14 * math.sqrt(5.0), 4) if (atr14 is not None and atr14 > 0) else None
+    rsi_bull_div = _detect_rsi_bull_divergence(closes, ctx.get("rsi") or [])
+
     entry = {
-        "ticker":      ticker,
-        "price":       round(closes[-1], 2),
-        "trend":       ctx["trend"],
-        "rsi":         calc_rsi(closes),
-        "setup_type":  None,
-        "grade":       None,
-        "score":       None,
-        "trigger":     None,
-        "entry":       None,
-        "stop":        None,
-        "target":      None,
-        "rr":          None,
-        "vol_confirm": False,
-        "below_avgs":  ctx["below_avgs"],
-        "vol_rising":  ctx["vol_rising"],
-        "is_setup":    False,
-        "reject_reason": None,
-        "regime_weak": False,
-        "updated_at":  datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "ticker":           ticker,
+        "price":            round(closes[-1], 2),
+        "last_closed_date": last_closed_date,
+        "trend":            ctx["trend"],
+        "rsi":              calc_rsi(closes),
+        "ma20":             ma20_now,
+        "ma50":             ctx["ma50"],
+        "ma200":            ctx["ma200"],
+        "ma20_rising":      ma20_rising,
+        "macd_hist":        macd_hist_now,
+        "atr14":            atr14,
+        "atr_weekly":       atr_weekly,
+        "ias_score":        ias["ias_score"],
+        "ias_components":   ias["ias_components"],
+        "obv_slope_pos":    ias["obv_slope_pos"],
+        "rsi_bull_div":     rsi_bull_div,
+        "setup_type":       None,
+        "grade":            None,
+        "score":            None,
+        "trigger":          None,
+        "entry":            None,
+        "stop":             None,
+        "target":           None,
+        "rr":               None,
+        "vol_confirm":      False,
+        "below_avgs":       ctx["below_avgs"],
+        "vol_rising":       ctx["vol_rising"],
+        "is_setup":         False,
+        "reject_reason":    None,
+        "regime_weak":      False,
+        "updated_at":       datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
     }
     best = _pick_best_setup(ctx)
     if best is not None:
@@ -664,6 +697,212 @@ def calc_macd_series(closes, fast=12, slow=26, signal_period=9):
 
 
 # ---------------------------------------------------------------------------
+# Etapa 5 — Separação EOD (`_split_closed_bars`), `IAS (0-100)` e Universo Ativo
+# ---------------------------------------------------------------------------
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def _split_closed_bars(hist, now_brt: Optional[datetime] = None):
+    """Separa barras diárias fechadas de um eventual candle intraday em aberto na B3.
+    Se o último índice de `hist` for igual à data corrente em `America/Sao_Paulo` e o
+    horário local for `< 18:15`, separa a última linha como `intraday_bar`."""
+    if hist is None or getattr(hist, "empty", True):
+        return hist, None
+
+    if now_brt is None:
+        ref = datetime.now(_BRT)
+    elif now_brt.tzinfo is not None:
+        ref = now_brt.astimezone(_BRT)
+    else:
+        ref = now_brt
+
+    if len(hist) < 2:
+        return hist, None
+
+    last_idx = hist.index[-1]
+    last_date = last_idx.date() if hasattr(last_idx, "date") else None
+    cutoff = (rules.SWING_CLOSE_CUTOFF_HOUR, rules.SWING_CLOSE_CUTOFF_MINUTE)
+    if last_date == ref.date() and (ref.hour, ref.minute) < cutoff:
+        return hist.iloc[:-1], hist.iloc[-1]
+    return hist, None
+
+
+def _linreg_slope(vals: List[float]) -> Tuple[float, float]:
+    """Retorna `(slope, std_y)` por mínimos quadrados simples em Python puro."""
+    n = len(vals)
+    if n < 2:
+        return 0.0, 0.0
+    mean_x = (n - 1) / 2.0
+    mean_y = sum(vals) / float(n)
+    num = sum((i - mean_x) * (vals[i] - mean_y) for i in range(n))
+    den = sum((i - mean_x) ** 2 for i in range(n))
+    slope = (num / den) if den > 0 else 0.0
+    var_y = sum((v - mean_y) ** 2 for v in vals) / float(n)
+    return slope, math.sqrt(var_y)
+
+
+def calc_ias(closes: List[float], highs: List[float], lows: List[float], volumes: List[float]) -> dict:
+    """Institutional Accumulation Score (`IAS 0–100`, Seção 3.5.3):
+      - Volumes winsorizados em `3.0 * mediana(V_63d)` (imune a leilões de índice)
+      - Bloco 1: `UDVR_21` (`0–30 pts`, razão volume comprador / vendedor em 21 pregões)
+      - Bloco 2: `OBV_21` vs Preço (`0–30 pts`, absorção com OBV subindo perto da média/fundo)
+      - Bloco 3: `CMF_20` (`0–20 pts`, Chaikin Money Flow c/ proteção `H <= L`)
+      - Bloco 4: Contração `ATR_14 / SMA(ATR_14, 60)` (`0–20 pts`, secagem de oferta fora de queda livre)
+    """
+    n = len(closes)
+    if n < 22 or len(highs) != n or len(lows) != n or len(volumes) != n:
+        return {
+            "ias_score":      0.0,
+            "ias_components": {"udvr": 0.0, "obv": 0.0, "cmf": 0.0, "atr_contraction": 0.0},
+            "obv_slope_pos":  False,
+        }
+
+    # Winsorização de volume sobre janela de 63 pregões
+    pos_v63 = [float(v) for v in volumes[-63:] if v is not None and v > 0]
+    med_v63 = float(statistics.median(pos_v63)) if pos_v63 else 0.0
+    cap_v = (rules.IAS_VOL_WINSOR_MULT * med_v63) if med_v63 > 0 else None
+    v_star = [
+        min(max(0.0, float(v or 0.0)), cap_v) if cap_v is not None else max(0.0, float(v or 0.0))
+        for v in volumes
+    ]
+
+    # Bloco 1 — UDVR_21 (0–30 pts)
+    w21_start = max(1, n - 21)
+    up_vol = 0.0
+    dn_vol = 0.0
+    for i in range(w21_start, n):
+        dc = closes[i] - closes[i - 1]
+        if dc > 0:
+            up_vol += v_star[i]
+        elif dc < 0:
+            dn_vol += v_star[i]
+    if dn_vol <= 0.0:
+        udvr = 1.50 if up_vol > 0.0 else 1.00
+    else:
+        udvr = up_vol / dn_vol
+    pts_udvr = round(_clamp((udvr - 0.85) / (1.30 - 0.85), 0.0, 1.0) * 30.0, 2)
+
+    # Bloco 2 — OBV_21 vs Preço (0–30 pts)
+    obv_seq = [0.0]
+    for i in range(w21_start, n):
+        if closes[i] > closes[i - 1]:
+            obv_seq.append(obv_seq[-1] + v_star[i])
+        elif closes[i] < closes[i - 1]:
+            obv_seq.append(obv_seq[-1] - v_star[i])
+        else:
+            obv_seq.append(obv_seq[-1])
+    slope_obv, std_obv = _linreg_slope(obv_seq)
+    sma_ref = calc_sma(closes, 126) or calc_sma(closes, min(60, n))
+    if slope_obv > 0.0:
+        if sma_ref is not None and closes[-1] <= 1.05 * sma_ref:
+            pts_obv = 30.0
+        else:
+            pts_obv = 20.0
+    elif std_obv > 0 and slope_obv >= (-0.02 * std_obv):
+        pts_obv = 10.0
+    else:
+        pts_obv = 0.0
+
+    # Bloco 3 — CMF_20 (0–20 pts) com proteção estrita para candle sem amplitude (H <= L)
+    w20_start = max(0, n - 20)
+    mfv_sum = 0.0
+    vol20_sum = 0.0
+    for i in range(w20_start, n):
+        hi = highs[i]
+        lo = lows[i]
+        cl = closes[i]
+        vt = v_star[i]
+        if hi <= lo:
+            mfm = 0.0
+        else:
+            mfm = ((cl - lo) - (hi - cl)) / (hi - lo)
+        mfv_sum += mfm * vt
+        vol20_sum += vt
+    cmf_20 = (mfv_sum / vol20_sum) if vol20_sum > 0.0 else 0.0
+    pts_cmf = round(_clamp((cmf_20 - (-0.10)) / 0.25, 0.0, 1.0) * 20.0, 2)
+
+    # Bloco 4 — Contração de Volatilidade ATR_14 / SMA(ATR_14, 60) (0–20 pts)
+    pts_atr = 0.0
+    if n >= 30:
+        trs = [
+            max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+            for i in range(1, n)
+        ]
+        if len(trs) >= 14:
+            atr_cur = sum(trs[:14]) / 14.0
+            atr_hist = [atr_cur]
+            for tr_v in trs[14:]:
+                atr_cur = (atr_cur * 13.0 + tr_v) / 14.0
+                atr_hist.append(atr_cur)
+            atr_win = atr_hist[-min(60, len(atr_hist)):]
+            atr_sma60 = sum(atr_win) / float(len(atr_win)) if atr_win else 0.0
+            low_20d = min(lows[-20:])
+            if atr_sma60 > 0.0 and closes[-1] >= (low_20d * 1.01):
+                ratio_atr = atr_hist[-1] / atr_sma60
+                pts_atr = round(_clamp((1.05 - ratio_atr) / 0.30, 0.0, 1.0) * 20.0, 2)
+
+    total_ias = round(_clamp(pts_udvr + pts_obv + pts_cmf + pts_atr, 0.0, 100.0), 1)
+    return {
+        "ias_score": total_ias,
+        "ias_components": {
+            "udvr":            pts_udvr,
+            "obv":             pts_obv,
+            "cmf":             pts_cmf,
+            "atr_contraction": pts_atr,
+        },
+        "obv_slope_pos": bool(slope_obv > 0.0),
+    }
+
+
+def _detect_rsi_bull_divergence(closes: List[float], rsi_series: List[Optional[float]]) -> bool:
+    """Detecta divergência altista clássica de RSI em janela de 30 pregões."""
+    n = len(closes)
+    if n < 30 or len(rsi_series) != n:
+        return False
+    old_c = closes[-30:-10]
+    rec_c = closes[-10:]
+    old_r = [r for r in rsi_series[-30:-10] if r is not None]
+    rec_r = [r for r in rsi_series[-10:] if r is not None]
+    if not old_r or not rec_r or rsi_series[-1] is None or rsi_series[-2] is None:
+        return False
+    min_old_c = min(old_c)
+    min_rec_c = min(rec_c)
+    min_old_r = min(old_r)
+    min_rec_r = min(rec_r)
+    return bool(
+        min_old_r < 40.0
+        and min_rec_c <= (min_old_c * 1.01)
+        and min_rec_r >= (min_old_r + 3.0)
+        and rsi_series[-1] > rsi_series[-2]
+    )
+
+
+def get_active_swing_universe() -> List[str]:
+    """Retorna a união deduplicada de Screening + Carteira + Favoritos + Radar."""
+    seen = set()
+    universe: List[str] = []
+
+    def _add(items):
+        for t in items:
+            tu = str(t or "").strip().upper()
+            if tu and tu not in seen:
+                seen.add(tu)
+                universe.append(tu)
+
+    _add([s.get("ticker") for s in repo.get_monitoring_stocks()])
+    try:
+        from services import portfolio_service
+        _add(portfolio_service.load_tickers())
+    except Exception:
+        pass
+    _add((repo.get_favoritos() or {}).get("tickers") or [])
+    _add([r.get("ticker") for r in ((repo.get_radar() or {}).get("items") or []) if isinstance(r, dict)])
+    return universe
+
+
+# ---------------------------------------------------------------------------
 # Execução principal
 # ---------------------------------------------------------------------------
 
@@ -684,37 +923,77 @@ def _extract_ohlcv(hist):
     return closes, highs, lows, volumes
 
 
-def run():
-    """Busca OHLCV (1 ano) de cada ticker monitorado, detecta o melhor setup e salva."""
-    monitoring = repo.get_monitoring_stocks()
-    tickers = [s["ticker"] for s in monitoring]
+def _fetch_and_analyze_one(ticker: str) -> Optional[dict]:
+    try:
+        yf_obj = yfinance.Ticker(ticker + ".SA")
+        hist = yf_obj.history(period="1y")
+        if hist is None or hist.empty:
+            return None
 
-    results = []
-    for ticker in tickers:
-        try:
-            yf_obj = yfinance.Ticker(ticker + ".SA")
-            hist = yf_obj.history(period="1y")
+        closed_hist, _ = _split_closed_bars(hist)
+        if closed_hist is None or closed_hist.empty or len(closed_hist) < 60:
+            return None
 
-            if hist.empty or len(hist) < 60:
-                continue
+        closes, highs, lows, volumes = _extract_ohlcv(closed_hist)
+        if len(closes) < 60:
+            return None
 
-            closes, highs, lows, volumes = _extract_ohlcv(hist)
-            if len(closes) < 60:
-                continue
+        last_idx = closed_hist.index[-1]
+        last_dt_str = last_idx.strftime("%Y-%m-%d") if hasattr(last_idx, "strftime") else None
+        return analyze_ticker(ticker, closes, highs, lows, volumes, last_closed_date=last_dt_str)
+    except Exception as e:
+        print("[swing_service] ERRO em {}: {}".format(ticker, e))
+        return None
 
-            results.append(analyze_ticker(ticker, closes, highs, lows, volumes))
-            time.sleep(0.3)
 
-        except Exception as e:
-            print("[swing_service] ERRO em {}: {}".format(ticker, e))
-            continue
+def _compute_dedup_baixa_ratio(results: List[dict]) -> float:
+    """Calcula a fração do mercado em tendência de BAIXA deduplicando classes (`ticker[:4]`)
+    pela maior liquidez diária para não super-representar bancos/holdings multi-classe."""
+    if not results:
+        return 0.0
+    liq_by_ticker: Dict[str, float] = {}
+    try:
+        for ind in repo.get_all_indicators():
+            tk = str(ind.get("ticker") or "").upper()
+            if tk:
+                liq_by_ticker[tk] = float(ind.get("liquidezmediadiaria") or 0.0)
+    except Exception:
+        pass
 
-    # Pós-passe de regime: amplitude é global (precisa de todos os trends), então
-    # rebaixa os REVERSAL contra-tendência DEPOIS de montar tudo e ANTES de ordenar.
-    if results:
-        baixa_ratio = sum(1 for r in results if r["trend"] == "BAIXA") / len(results)
-        for r in results:
-            _apply_regime_penalty(r, baixa_ratio)
+    canonical_by_prefix: Dict[str, Tuple[float, dict]] = {}
+    for r in results:
+        tk = str(r.get("ticker") or "").upper()
+        prefix = tk[:4]
+        liq = liq_by_ticker.get(tk, 0.0)
+        prev = canonical_by_prefix.get(prefix)
+        if prev is None or liq > prev[0]:
+            canonical_by_prefix[prefix] = (liq, r)
+
+    canon_list = [pair[1] for pair in canonical_by_prefix.values()]
+    if not canon_list:
+        return 0.0
+    return sum(1 for r in canon_list if r.get("trend") == "BAIXA") / float(len(canon_list))
+
+
+def run(tickers: Optional[List[str]] = None):
+    """Busca OHLCV EOD (1 ano, barras fechadas) em paralelo (`SWING_MAX_WORKERS = 6`)
+    sobre todo o universo ativo, calcula `IAS 0-100`, detecta setups e persiste."""
+    target_tickers = [t.upper() for t in tickers] if tickers else get_active_swing_universe()
+    if not target_tickers:
+        return []
+
+    max_w = max(1, int(getattr(rules, "SWING_MAX_WORKERS", 6)))
+    with ThreadPoolExecutor(max_workers=max_w) as pool:
+        fetched = list(pool.map(_fetch_and_analyze_one, target_tickers))
+
+    results = [r for r in fetched if r is not None]
+    if not results:
+        print("[swing_service] Sem resposta da rede — preservando swing_data.json anterior.")
+        return repo.load_swing_data() or []
+
+    baixa_ratio = _compute_dedup_baixa_ratio(results)
+    for r in results:
+        _apply_regime_penalty(r, baixa_ratio)
 
     results.sort(key=lambda x: (
         1 if x["is_setup"] else 0,
@@ -726,3 +1005,9 @@ def run():
     n_setups = sum(1 for r in results if r["is_setup"])
     print("[swing_service] {} analisados, {} setups.".format(len(results), n_setups))
     return results
+
+
+if __name__ == "__main__":
+    import sys
+    args = [a.upper() for a in sys.argv[1:] if not a.startswith("--")]
+    run(tickers=args if args else None)

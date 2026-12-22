@@ -23,13 +23,14 @@ import os
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import yfinance
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from config import rules
 from repositories import custody_repository
 from repositories import stock_repository as repo
 from services import decision_service
@@ -38,10 +39,13 @@ from services import swing_service
 from services import swing_journal_service
 from services import portfolio_service
 from services import portfolio_operations_service
+from services import position_sizing_service
 from services import darf_service
 from services import dividend_service
 from services import history_dashboard_service
+from services import history_fetcher
 from services import financials_fetcher
+from services import stock_validator
 from services import valuation_calculator
 from services.price_service import PriceService as _PriceService
 
@@ -167,6 +171,51 @@ def valuation(ticker):
             _cf.get("fcf_lucro_ratio"),
             _moat.get("label"),
         )
+
+    # Timing EOD + Quadrante ao vivo + Plano de 3 Tranches & Guarda DARF (Etapa 5)
+    sw_list = repo.load_swing_data() or []
+    sw_entry = next((s for s in sw_list if str(s.get("ticker") or "").upper() == t), None)
+    entry["swing"] = sw_entry
+    entry["ias_score"] = (sw_entry or {}).get("ias_score")
+    entry["ias_components"] = (sw_entry or {}).get("ias_components")
+    quad_in = {
+        "current_year_status": (entry.get("current_year") or {}).get("status"),
+        "zone":                entry.get("zone"),
+        "margin_of_safety":    (entry.get("dcf") or {}).get("margin_of_safety"),
+        "convergence_score":   (entry.get("convergence") or {}).get("score"),
+        "price_now":           entry.get("price_now"),
+    }
+    quadrant, priority = decision_service.classify_entry_quadrant(quad_in, swing_entry=sw_entry)
+    entry["quadrant"] = quadrant
+    entry["entry_priority"] = priority
+
+    try:
+        cons = portfolio_service._consolidated()
+        all_p = repo.get_all_prices()
+        total_port = 0.0
+        for tk_c, d_c in cons.items():
+            pr_c = (all_p.get(tk_c) or {}).get("price_now")
+            if pr_c and pr_c > 0:
+                total_port += pr_c * d_c["qtd"]
+            else:
+                total_port += (d_c["total_inv"] + d_c["retorno"])
+        pos_c = cons.get(t) or {}
+        darf_sum = darf_service.current_month()
+    except Exception:
+        total_port = 0.0
+        pos_c = {}
+        darf_sum = {}
+
+    entry["position_plan"] = position_sizing_service.build_position_plan(
+        ticker=t,
+        val=entry,
+        dec_entry={"quadrant": quadrant, "unified_rank": entry.get("unified_rank"), "is_best": entry.get("is_best")},
+        swing_entry=sw_entry,
+        total_portfolio_brl=total_port,
+        current_qty=int(pos_c.get("qtd") or 0),
+        current_avg_price=pos_c.get("preco_medio"),
+        darf_summary=darf_sum,
+    )
     return jsonify(entry)
 
 
@@ -651,33 +700,39 @@ def get_darf():
 
 
 # ---------------------------------------------------------------------------
-# Scheduler — roda decision_service a cada 1 hora em background
+# Schedulers Coordenados (Etapa 5)
+#   1. Loop 30m : decision_service + market_service
+#   2. Loop EOD : swing_service às 18:30 BRT (dias úteis) ou se idade >= 23h
+#   3. Loop 19h : manutenção diária leve (fila trimestral 12/dia + recálculo)
 # ---------------------------------------------------------------------------
 
 REFRESH_INTERVAL_HOURS = 0.5
+_BRT = timezone(timedelta(hours=-3))
 
-# Guard de concorrência do swing_service (scheduler + refresh manual)
+_pipeline_lock = threading.Lock()
 _swing_lock = threading.Lock()
 _swing_running = False
 
+
 def _run_decision():
-    """Executa o decision_service e market_service e registra o horário."""
+    """Executa decision_service e market_service sob coordenação de `_pipeline_lock`."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    print(f"[scheduler] {now} — iniciando decision_service...")
-    try:
-        decision_service.run()
-        print(f"[scheduler] {now} — decision_service concluído.")
-    except Exception as e:
-        print(f"[scheduler] ERRO em decision_service: {e}")
-    try:
-        market_service.fetch()
-        print(f"[scheduler] {now} — market_service concluído.")
-    except Exception as e:
-        print(f"[scheduler] ERRO em market_service: {e}")
+    print("[scheduler] %s — iniciando decision_service..." % now)
+    with _pipeline_lock:
+        try:
+            decision_service.run()
+            print("[scheduler] %s — decision_service concluído." % now)
+        except Exception as e:
+            print("[scheduler] ERRO em decision_service: %s" % e)
+        try:
+            market_service.fetch()
+            print("[scheduler] %s — market_service concluído." % now)
+        except Exception as e:
+            print("[scheduler] ERRO em market_service: %s" % e)
 
 
 def _scheduler_loop():
-    """Loop de background: executa imediatamente e depois a cada REFRESH_INTERVAL_HOURS."""
+    """Loop de background: executa imediatamente e depois a cada 30 min."""
     _run_decision()
     while True:
         time.sleep(REFRESH_INTERVAL_HOURS * 3600)
@@ -685,9 +740,7 @@ def _scheduler_loop():
 
 
 def _do_swing_run():
-    """Executa swing_service.run() garantindo que apenas uma execução ocorra
-    por vez (scheduler automático + refresh manual compartilham este guard).
-    Retorna True se rodou, False se já havia uma execução em andamento."""
+    """Executa swing_service.run() garantindo execução única e atualizando decision_stocks ao final."""
     global _swing_running
     with _swing_lock:
         if _swing_running:
@@ -695,11 +748,13 @@ def _do_swing_run():
         _swing_running = True
     try:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        print("[swing] {} — iniciando swing_service...".format(now))
+        print("[swing] %s — iniciando swing_service..." % now)
         swing_service.run()
-        print("[swing] {} — concluído.".format(now))
+        with _pipeline_lock:
+            decision_service.run()
+        print("[swing] %s — concluído (+ decision_stocks sincronizado)." % now)
     except Exception as e:
-        print("[swing] ERRO: {}".format(e))
+        print("[swing] ERRO: %s" % e)
     finally:
         with _swing_lock:
             _swing_running = False
@@ -707,24 +762,52 @@ def _do_swing_run():
 
 
 def _swing_update_loop():
-    """Verifica a cada hora se swing_data.json tem mais de 23h.
-    Se sim, roda swing_service.run(). Garante dados frescos diariamente
-    sem sobrecarregar o yfinance (127 tickers a cada 30 min seria excessivo)."""
+    """Dispara swing_service após o fechamento da B3 (`18:30 BRT` em dias úteis)
+    ou no boot caso `swing_data.json` esteja ausente ou com idade >= 23h."""
+    last_eod_date = None
     while True:
-        needs_update = True
+        now_brt = datetime.now(_BRT)
         data = repo.load_swing_data()
+        needs_boot_or_stale = True
         if data:
             try:
                 last = datetime.strptime(data[0]["updated_at"], "%Y-%m-%dT%H:%M:%S")
                 age_hours = (datetime.now() - last).total_seconds() / 3600.0
-                needs_update = age_hours >= 23.0
+                needs_boot_or_stale = age_hours >= 23.0
             except Exception:
-                needs_update = True
+                needs_boot_or_stale = True
 
-        if needs_update:
-            _do_swing_run()
+        is_weekday_eod = (
+            now_brt.weekday() < 5
+            and (now_brt.hour, now_brt.minute) >= (rules.SWING_RUN_HOUR_BRT, rules.SWING_RUN_MINUTE_BRT)
+            and last_eod_date != now_brt.date()
+        )
 
-        time.sleep(3600)
+        if needs_boot_or_stale or is_weekday_eod:
+            if _do_swing_run():
+                last_eod_date = now_brt.date()
+
+        time.sleep(600)
+
+
+def _daily_maintenance_loop():
+    """Manutenção leve diária às 19:00 BRT em dias úteis:
+    processa até 12 ativos da fila trimestral CVM e recalcula os valuations afetados."""
+    last_maint_date = None
+    while True:
+        time.sleep(900)
+        now_brt = datetime.now(_BRT)
+        if now_brt.weekday() >= 5 or now_brt.hour < 19 or last_maint_date == now_brt.date():
+            continue
+        last_maint_date = now_brt.date()
+        try:
+            q_updated = financials_fetcher.update_quarters(limit=rules.QUARTERLY_QUEUE_BATCH_DAY)
+            if q_updated:
+                with _pipeline_lock:
+                    valuation_calculator.update_all(tickers=list(q_updated.keys()))
+                    decision_service.run()
+        except Exception as e:
+            print("[maintenance] ERRO na fila diária: %s" % e)
 
 
 # ---------------------------------------------------------------------------
@@ -739,6 +822,9 @@ if __name__ == "__main__":
 
     t2 = threading.Thread(target=_swing_update_loop, daemon=True, name="swing-scheduler")
     t2.start()
+
+    t3 = threading.Thread(target=_daily_maintenance_loop, daemon=True, name="daily-maintenance")
+    t3.start()
 
     print(f"\n  YFINANCE API  →  http://localhost:{port}")
     print(f"  Frontend      →  {FRONTEND_DIR}")

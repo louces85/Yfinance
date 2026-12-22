@@ -14,14 +14,14 @@
   "stocks": {
     "BBAS3": {
       "ticker": "BBAS3",
-      "price_now": 15.52,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 14.800000190734863,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "PETR4": {
       "ticker": "PETR4",
-      "price_now": 41.4,
-      "last_updated": "2026-12-10T13:37:56.831415",
+      "price_now": 41.0,
+      "last_updated": "2026-12-22T10:44:24.679549",
       "source": "google_finance"
     },
     "AALR3": {
@@ -32,14 +32,14 @@
     },
     "ABCB4": {
       "ticker": "ABCB4",
-      "price_now": 22.91,
-      "last_updated": "2026-12-10T13:37:43.418606",
+      "price_now": 23.079999923706055,
+      "last_updated": "2026-12-22T10:42:49.893786",
       "source": "google_finance"
     },
     "ABEV3": {
       "ticker": "ABEV3",
-      "price_now": 15.55,
-      "last_updated": "2026-12-10T13:38:18.664013",
+      "price_now": 14.90999984741211,
+      "last_updated": "2026-12-22T10:45:04.225096",
       "source": "google_finance"
     },
     "AERI3": {
@@ -86,14 +86,14 @@
     },
     "ALLD3": {
       "ticker": "ALLD3",
-      "price_now": 7.4,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 7.639999866485596,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "ALOS3": {
       "ticker": "ALOS3",
-      "price_now": 26.47,
-      "last_updated": "2026-12-10T13:38:13.105050",
+      "price_now": 26.829999923706055,
+      "last_updated": "2026-12-22T10:44:58.897515",
       "source": "google_finance"
     },
     "ALPA3": {
@@ -116,8 +116,8 @@
     },
     "ALUP11": {
       "ticker": "ALUP11",
-      "price_now": 32.47,
-      "last_updated": "2026-12-10T13:39:03.538314",
+      "price_now": 33.34000015258789,
+      "last_updated": "2026-12-22T10:45:32.129052",
       "source": "google_finance"
     },
     "ALUP3": {
@@ -164,8 +164,8 @@
     },
     "ARML3": {
       "ticker": "ARML3",
-      "price_now": 4.44,
-      "last_updated": "2026-12-10T13:39:17.574201",
+      "price_now": 4.179999828338623,
+      "last_updated": "2026-12-22T10:46:52.884276",
       "source": "google_finance"
     },
     "ARND3": {
@@ -200,8 +200,8 @@
     },
     "AXIA3": {
       "ticker": "AXIA3",
-      "price_now": 46.21,
-      "last_updated": "2026-12-10T13:38:29.332576",
+      "price_now": 49.369998931884766,
+      "last_updated": "2026-12-22T10:46:05.634391",
       "source": "google_finance"
     },
     "AXIA7": {
@@ -230,14 +230,16 @@
     },
     "AZZA3": {
       "ticker": "AZZA3",
-      "price_now": 13.52,
-      "last_updated": "2026-12-10T13:37:57.957388",
-      "source": "google_finance"
+      "price_now": 14.050000190734863,
+      "last_updated": "2026-12-22T10:43:53.720418",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "B3SA3": {
       "ticker": "B3SA3",
-      "price_now": 14.94,
-      "last_updated": "2026-12-10T13:39:14.780350",
+      "price_now": 15.149999618530273,
+      "last_updated": "2026-12-22T10:46:03.100042",
       "source": "google_finance"
     },
     "BALM3": {
@@ -260,26 +262,26 @@
     },
     "BAZA3": {
       "ticker": "BAZA3",
-      "price_now": 60.57,
-      "last_updated": "2026-12-10T13:38:06.402293",
+      "price_now": 59.08000183105469,
+      "last_updated": "2026-12-22T10:42:44.769203",
       "source": "google_finance"
     },
     "BBDC3": {
       "ticker": "BBDC3",
-      "price_now": 12.57,
-      "last_updated": "2026-12-10T13:38:33.833750",
+      "price_now": 12.90999984741211,
+      "last_updated": "2026-12-22T10:44:27.223987",
       "source": "google_finance"
     },
     "BBDC4": {
       "ticker": "BBDC4",
-      "price_now": 13.75,
-      "last_updated": "2026-12-10T13:38:55.851566",
+      "price_now": 14.09000015258789,
+      "last_updated": "2026-12-22T10:44:30.013856",
       "source": "google_finance"
     },
     "BBSE3": {
       "ticker": "BBSE3",
-      "price_now": 35.38,
-      "last_updated": "2026-12-10T13:39:26.822122",
+      "price_now": 35.95000076293945,
+      "last_updated": "2026-12-22T10:43:14.580508",
       "source": "google_finance"
     },
     "BDLL3": {
@@ -338,8 +340,8 @@
     },
     "BLAU3": {
       "ticker": "BLAU3",
-      "price_now": 9.91,
-      "last_updated": "2026-12-10T13:37:41.000812",
+      "price_now": 10.579999923706055,
+      "last_updated": "2026-12-22T10:44:42.599818",
       "source": "google_finance"
     },
     "BMEB3": {
@@ -350,14 +352,14 @@
     },
     "BMEB4": {
       "ticker": "BMEB4",
-      "price_now": 50.23,
-      "last_updated": "2026-12-10T13:39:32.768684",
+      "price_now": 51.380001068115234,
+      "last_updated": "2026-12-22T10:44:11.699388",
       "source": "google_finance"
     },
     "BMGB4": {
       "ticker": "BMGB4",
-      "price_now": 4.51,
-      "last_updated": "2026-12-10T13:38:15.949088",
+      "price_now": 4.929999828338623,
+      "last_updated": "2026-12-22T10:42:55.930839",
       "source": "google_finance"
     },
     "BMIN3": {
@@ -398,20 +400,24 @@
     },
     "BPAC11": {
       "ticker": "BPAC11",
-      "price_now": 53.93,
-      "last_updated": "2026-12-10T13:38:57.142775",
-      "source": "google_finance"
+      "price_now": 54.36000061035156,
+      "last_updated": "2026-12-22T10:43:56.256738",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "BPAC3": {
       "ticker": "BPAC3",
-      "price_now": 19.69,
-      "last_updated": "2026-12-10T13:38:58.595142",
-      "source": "google_finance"
+      "price_now": 19.040000915527344,
+      "last_updated": "2026-12-22T10:43:58.784599",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "BPAC5": {
       "ticker": "BPAC5",
-      "price_now": 18.13,
-      "last_updated": "2026-12-10T13:38:59.869206",
+      "price_now": 18.100000381469727,
+      "last_updated": "2026-12-22T10:44:01.296975",
       "source": "google_finance"
     },
     "BPAR3": {
@@ -422,14 +428,14 @@
     },
     "BRAP3": {
       "ticker": "BRAP3",
-      "price_now": 14.8,
-      "last_updated": "2026-12-10T13:38:43.195338",
+      "price_now": 13.800000190734863,
+      "last_updated": "2026-12-22T10:45:06.759493",
       "source": "google_finance"
     },
     "BRAP4": {
       "ticker": "BRAP4",
-      "price_now": 15.95,
-      "last_updated": "2026-12-10T13:39:00.960647",
+      "price_now": 14.779999732971191,
+      "last_updated": "2026-12-22T10:45:09.308068",
       "source": "google_finance"
     },
     "BRAV3": {
@@ -476,8 +482,8 @@
     },
     "BRSR6": {
       "ticker": "BRSR6",
-      "price_now": 11.77,
-      "last_updated": "2026-12-10T13:38:21.745496",
+      "price_now": 11.489999771118164,
+      "last_updated": "2026-12-22T10:42:47.315580",
       "source": "google_finance"
     },
     "BRST3": {
@@ -542,14 +548,14 @@
     },
     "CEBR3": {
       "ticker": "CEBR3",
-      "price_now": 23.11,
-      "last_updated": "2026-12-10T13:37:44.793138",
+      "price_now": 23.0,
+      "last_updated": "2026-12-22T10:43:19.924338",
       "source": "google_finance"
     },
     "CEBR5": {
       "ticker": "CEBR5",
-      "price_now": 22.89,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 22.559999465942383,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "CEBR6": {
@@ -632,26 +638,26 @@
     },
     "CLSC4": {
       "ticker": "CLSC4",
-      "price_now": 169.8,
-      "last_updated": "2026-12-10T13:38:45.614132",
+      "price_now": 159.49000549316406,
+      "last_updated": "2026-12-22T10:44:04.077835",
       "source": "google_finance"
     },
     "CMIG3": {
       "ticker": "CMIG3",
-      "price_now": 16.71,
-      "last_updated": "2026-12-10T13:37:46.807822",
+      "price_now": 17.219999313354492,
+      "last_updated": "2026-12-22T10:43:01.307681",
       "source": "google_finance"
     },
     "CMIG4": {
       "ticker": "CMIG4",
-      "price_now": 10.87,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 11.220000267028809,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "CMIN3": {
       "ticker": "CMIN3",
-      "price_now": 4.83,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 4.909999847412109,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "COCE3": {
@@ -662,8 +668,8 @@
     },
     "COCE5": {
       "ticker": "COCE5",
-      "price_now": 31.02,
-      "last_updated": "2026-12-10T13:39:21.530426",
+      "price_now": 30.760000228881836,
+      "last_updated": "2026-12-22T10:45:34.697049",
       "source": "google_finance"
     },
     "COGN3": {
@@ -674,14 +680,14 @@
     },
     "CPFE3": {
       "ticker": "CPFE3",
-      "price_now": 45.42,
-      "last_updated": "2026-07-29T13:32:27.962836",
+      "price_now": 41.900001525878906,
+      "last_updated": "2026-12-22T10:43:03.849431",
       "source": "google_finance"
     },
     "CPLE3": {
       "ticker": "CPLE3",
-      "price_now": 14.7,
-      "last_updated": "2026-07-29T13:32:29.926493",
+      "price_now": 15.010000228881836,
+      "last_updated": "2026-12-22T10:46:08.176446",
       "source": "google_finance"
     },
     "CRPG3": {
@@ -710,14 +716,14 @@
     },
     "CSED3": {
       "ticker": "CSED3",
-      "price_now": 3.21,
-      "last_updated": "2026-12-10T13:38:09.756889",
+      "price_now": 3.25,
+      "last_updated": "2026-12-22T10:44:32.519504",
       "source": "google_finance"
     },
     "CSMG3": {
       "ticker": "CSMG3",
-      "price_now": 60.15,
-      "last_updated": "2026-12-10T13:39:11.005761",
+      "price_now": 59.599998474121094,
+      "last_updated": "2026-12-22T10:45:11.850162",
       "source": "google_finance"
     },
     "CSNA3": {
@@ -728,8 +734,8 @@
     },
     "CSUD3": {
       "ticker": "CSUD3",
-      "price_now": 13.51,
-      "last_updated": "2026-12-10T13:37:30.481242",
+      "price_now": 13.449999809265137,
+      "last_updated": "2026-12-22T10:43:06.389565",
       "source": "google_finance"
     },
     "CTAX3": {
@@ -770,8 +776,8 @@
     },
     "CURY3": {
       "ticker": "CURY3",
-      "price_now": 24.01,
-      "last_updated": "2026-12-10T13:38:07.773571",
+      "price_now": 26.68000030517578,
+      "last_updated": "2026-12-22T10:45:44.899757",
       "source": "google_finance"
     },
     "CVCB3": {
@@ -782,14 +788,14 @@
     },
     "CXSE3": {
       "ticker": "CXSE3",
-      "price_now": 18.59,
-      "last_updated": "2026-12-10T13:39:06.938935",
+      "price_now": 18.790000915527344,
+      "last_updated": "2026-12-22T10:44:06.609510",
       "source": "google_finance"
     },
     "CYRE3": {
       "ticker": "CYRE3",
-      "price_now": 19.59,
-      "last_updated": "2026-12-10T13:37:23.508369",
+      "price_now": 19.979999542236328,
+      "last_updated": "2026-12-22T10:43:22.761359",
       "source": "google_finance"
     },
     "CYRE4": {
@@ -812,8 +818,8 @@
     },
     "DEXP3": {
       "ticker": "DEXP3",
-      "price_now": 6.61,
-      "last_updated": "2026-12-10T13:38:00.682053",
+      "price_now": 6.610000133514404,
+      "last_updated": "2026-12-22T10:44:14.236894",
       "source": "google_finance"
     },
     "DEXP4": {
@@ -824,8 +830,8 @@
     },
     "DIRR3": {
       "ticker": "DIRR3",
-      "price_now": 8.51,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 9.220000267028809,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "DMVF3": {
@@ -860,8 +866,8 @@
     },
     "DXCO3": {
       "ticker": "DXCO3",
-      "price_now": 4.49,
-      "last_updated": "2026-12-10T13:39:47.653975",
+      "price_now": 4.260000228881836,
+      "last_updated": "2026-12-22T10:46:55.422418",
       "source": "google_finance"
     },
     "EALT3": {
@@ -884,8 +890,8 @@
     },
     "EGIE3": {
       "ticker": "EGIE3",
-      "price_now": 25.22,
-      "last_updated": "2026-12-10T13:39:43.938718",
+      "price_now": 26.149999618530273,
+      "last_updated": "2026-12-22T10:45:47.442211",
       "source": "google_finance"
     },
     "EKTR3": {
@@ -926,8 +932,8 @@
     },
     "ENGI11": {
       "ticker": "ENGI11",
-      "price_now": 48.64,
-      "last_updated": "2026-12-10T13:39:38.260071",
+      "price_now": 49.77000045776367,
+      "last_updated": "2026-12-22T10:45:01.675203",
       "source": "google_finance"
     },
     "ENGI3": {
@@ -992,8 +998,8 @@
     },
     "EQTL3": {
       "ticker": "EQTL3",
-      "price_now": 34.2,
-      "last_updated": "2026-12-10T13:39:50.032944",
+      "price_now": 35.099998474121094,
+      "last_updated": "2026-12-22T10:46:32.039145",
       "source": "google_finance"
     },
     "ESPA3": {
@@ -1034,14 +1040,16 @@
     },
     "EVEN3": {
       "ticker": "EVEN3",
-      "price_now": 2.83,
-      "last_updated": "2026-12-10T13:37:47.924948",
-      "source": "google_finance"
+      "price_now": 2.700000047683716,
+      "last_updated": "2026-12-22T10:43:50.886397",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "EZTC3": {
       "ticker": "EZTC3",
-      "price_now": 9.63,
-      "last_updated": "2026-12-10T13:37:33.750577",
+      "price_now": 9.40999984741211,
+      "last_updated": "2026-12-22T10:43:17.096078",
       "source": "google_finance"
     },
     "FESA3": {
@@ -1052,8 +1060,8 @@
     },
     "FESA4": {
       "ticker": "FESA4",
-      "price_now": 4.64,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 4.639999866485596,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "FHER3": {
@@ -1082,20 +1090,20 @@
     },
     "FIQE3": {
       "ticker": "FIQE3",
-      "price_now": 6.97,
-      "last_updated": "2026-12-10T13:38:02.002274",
+      "price_now": 7.050000190734863,
+      "last_updated": "2026-12-22T10:44:35.041937",
       "source": "google_finance"
     },
     "FLRY3": {
       "ticker": "FLRY3",
-      "price_now": 21.06,
-      "last_updated": "2026-12-10T13:37:59.334559",
+      "price_now": 22.1299991607666,
+      "last_updated": "2026-12-22T10:45:50.080150",
       "source": "google_finance"
     },
     "FRAS3": {
       "ticker": "FRAS3",
-      "price_now": 19.69,
-      "last_updated": "2026-12-10T13:38:27.933560",
+      "price_now": 19.860000610351562,
+      "last_updated": "2026-12-22T10:45:52.615688",
       "source": "google_finance"
     },
     "FRIO3": {
@@ -1130,14 +1138,14 @@
     },
     "GGBR3": {
       "ticker": "GGBR3",
-      "price_now": 21.2,
-      "last_updated": "2026-12-10T13:39:31.416353",
+      "price_now": 20.639999389648438,
+      "last_updated": "2026-12-22T10:46:58.001836",
       "source": "google_finance"
     },
     "GGBR4": {
       "ticker": "GGBR4",
-      "price_now": 24.98,
-      "last_updated": "2026-12-10T13:39:42.614497",
+      "price_now": 24.209999084472656,
+      "last_updated": "2026-12-22T10:47:00.628244",
       "source": "google_finance"
     },
     "GGPS3": {
@@ -1154,14 +1162,14 @@
     },
     "GOAU3": {
       "ticker": "GOAU3",
-      "price_now": 9.81,
-      "last_updated": "2026-12-10T13:39:22.856952",
+      "price_now": 9.510000228881836,
+      "last_updated": "2026-12-22T10:46:34.579312",
       "source": "google_finance"
     },
     "GOAU4": {
       "ticker": "GOAU4",
-      "price_now": 11.24,
-      "last_updated": "2026-12-10T13:39:24.192109",
+      "price_now": 10.899999618530273,
+      "last_updated": "2026-12-22T10:46:37.113934",
       "source": "google_finance"
     },
     "GPAR3": {
@@ -1172,8 +1180,8 @@
     },
     "GRND3": {
       "ticker": "GRND3",
-      "price_now": 3.59,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 3.5199999809265137,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "GSHP3": {
@@ -1202,8 +1210,8 @@
     },
     "HBOR3": {
       "ticker": "HBOR3",
-      "price_now": 1.11,
-      "last_updated": "2026-12-10T13:39:45.012310",
+      "price_now": 1.1200000047683716,
+      "last_updated": "2026-12-22T10:46:47.827829",
       "source": "google_finance"
     },
     "HBRE3": {
@@ -1244,9 +1252,11 @@
     },
     "HYPE3": {
       "ticker": "HYPE3",
-      "price_now": 22.15,
-      "last_updated": "2026-12-10T13:38:03.062253",
-      "source": "google_finance"
+      "price_now": 22.700000762939453,
+      "last_updated": "2026-12-22T10:43:45.840507",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "IFCM3": {
       "ticker": "IFCM3",
@@ -1286,8 +1296,8 @@
     },
     "INTB3": {
       "ticker": "INTB3",
-      "price_now": 16.6,
-      "last_updated": "2026-12-10T13:37:35.549778",
+      "price_now": 15.930000305175781,
+      "last_updated": "2026-12-22T10:43:30.674089",
       "source": "google_finance"
     },
     "IRBR3": {
@@ -1310,27 +1320,29 @@
     },
     "ITSA3": {
       "ticker": "ITSA3",
-      "price_now": 13.06,
-      "last_updated": "2026-12-10T13:37:26.861161",
+      "price_now": 12.970000267028809,
+      "last_updated": "2026-12-22T10:43:33.208965",
       "source": "google_finance"
     },
     "ITSA4": {
       "ticker": "ITSA4",
-      "price_now": 12.69,
-      "last_updated": "2026-12-10T13:37:27.910121",
+      "price_now": 12.670000076293945,
+      "last_updated": "2026-12-22T10:43:35.728469",
       "source": "google_finance"
     },
     "ITUB3": {
       "ticker": "ITUB3",
-      "price_now": 42.66,
-      "last_updated": "2026-12-10T13:38:35.086735",
+      "price_now": 43.13999938964844,
+      "last_updated": "2026-12-22T10:44:09.155277",
       "source": "google_finance"
     },
     "ITUB4": {
       "ticker": "ITUB4",
-      "price_now": 38.4,
-      "last_updated": "2026-12-10T13:38:36.361317",
-      "source": "google_finance"
+      "price_now": 38.54999923706055,
+      "last_updated": "2026-12-22T10:43:38.258802",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "JALL3": {
       "ticker": "JALL3",
@@ -1346,8 +1358,8 @@
     },
     "JHSF3": {
       "ticker": "JHSF3",
-      "price_now": 9.48,
-      "last_updated": "2026-12-10T13:37:54.009749",
+      "price_now": 9.649999618530273,
+      "last_updated": "2026-12-22T10:44:19.529838",
       "source": "google_finance"
     },
     "JOPA3": {
@@ -1370,26 +1382,26 @@
     },
     "KEPL3": {
       "ticker": "KEPL3",
-      "price_now": 8.07,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 7.130000114440918,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "KLBN11": {
       "ticker": "KLBN11",
-      "price_now": 14.51,
-      "last_updated": "2026-12-10T13:39:34.115996",
+      "price_now": 13.739999771118164,
+      "last_updated": "2026-12-22T10:47:11.070830",
       "source": "google_finance"
     },
     "KLBN3": {
       "ticker": "KLBN3",
-      "price_now": 2.95,
-      "last_updated": "2026-12-10T13:39:35.567927",
+      "price_now": 2.7799999713897705,
+      "last_updated": "2026-12-22T10:47:13.601063",
       "source": "google_finance"
     },
     "KLBN4": {
       "ticker": "KLBN4",
-      "price_now": 2.91,
-      "last_updated": "2026-12-10T13:39:36.952725",
+      "price_now": 2.759999990463257,
+      "last_updated": "2026-12-22T10:47:16.124064",
       "source": "google_finance"
     },
     "LAND3": {
@@ -1400,14 +1412,14 @@
     },
     "LAVV3": {
       "ticker": "LAVV3",
-      "price_now": 8.46,
-      "last_updated": "2026-12-10T13:37:21.553238",
+      "price_now": 8.420000076293945,
+      "last_updated": "2026-12-22T10:42:58.458234",
       "source": "google_finance"
     },
     "LEVE3": {
       "ticker": "LEVE3",
-      "price_now": 31.12,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 31.40999984741211,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "LIGT3": {
@@ -1424,8 +1436,8 @@
     },
     "LOGG3": {
       "ticker": "LOGG3",
-      "price_now": 18.75,
-      "last_updated": "2026-12-10T13:37:49.020135",
+      "price_now": 19.3700008392334,
+      "last_updated": "2026-12-22T10:45:21.978509",
       "source": "google_finance"
     },
     "LOGN3": {
@@ -1442,9 +1454,11 @@
     },
     "LREN3": {
       "ticker": "LREN3",
-      "price_now": 8.66,
-      "last_updated": "2026-12-10T13:38:04.362655",
-      "source": "google_finance"
+      "price_now": 8.949999809265137,
+      "last_updated": "2026-12-22T10:43:48.363705",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "LUPA3": {
       "ticker": "LUPA3",
@@ -1490,8 +1504,8 @@
     },
     "MDIA3": {
       "ticker": "MDIA3",
-      "price_now": 14.86,
-      "last_updated": "2026-12-10T13:39:12.847303",
+      "price_now": 15.390000343322754,
+      "last_updated": "2026-12-22T10:46:29.107493",
       "source": "google_finance"
     },
     "MDNE3": {
@@ -1508,8 +1522,8 @@
     },
     "MELK3": {
       "ticker": "MELK3",
-      "price_now": 2.16,
-      "last_updated": "2026-12-10T13:37:37.536037",
+      "price_now": 2.1700000762939453,
+      "last_updated": "2026-12-22T10:43:09.220272",
       "source": "google_finance"
     },
     "MGEL4": {
@@ -1526,8 +1540,8 @@
     },
     "MILS3": {
       "ticker": "MILS3",
-      "price_now": 16.56,
-      "last_updated": "2026-12-10T13:37:51.391483",
+      "price_now": 16.6299991607666,
+      "last_updated": "2026-12-22T10:44:45.442363",
       "source": "google_finance"
     },
     "MLAS3": {
@@ -1550,8 +1564,8 @@
     },
     "MOTV3": {
       "ticker": "MOTV3",
-      "price_now": 15.74,
-      "last_updated": "2026-12-10T13:39:08.260373",
+      "price_now": 15.460000038146973,
+      "last_updated": "2026-12-22T10:45:24.527578",
       "source": "google_finance"
     },
     "MOVI3": {
@@ -1598,8 +1612,8 @@
     },
     "MTRE3": {
       "ticker": "MTRE3",
-      "price_now": 3.22,
-      "last_updated": "2026-12-10T13:39:02.275281",
+      "price_now": 3.0899999141693115,
+      "last_updated": "2026-12-22T10:46:18.623545",
       "source": "google_finance"
     },
     "MTSA3": {
@@ -1616,8 +1630,8 @@
     },
     "MULT3": {
       "ticker": "MULT3",
-      "price_now": 27.33,
-      "last_updated": "2026-12-10T13:38:23.125323",
+      "price_now": 27.530000686645508,
+      "last_updated": "2026-12-22T10:45:27.058645",
       "source": "google_finance"
     },
     "MWET3": {
@@ -1634,8 +1648,8 @@
     },
     "MYPK3": {
       "ticker": "MYPK3",
-      "price_now": 9.71,
-      "last_updated": "2026-12-10T13:39:48.743727",
+      "price_now": 10.050000190734863,
+      "last_updated": "2026-12-22T10:47:05.707782",
       "source": "google_finance"
     },
     "NATU3": {
@@ -1760,14 +1774,14 @@
     },
     "PETR3": {
       "ticker": "PETR3",
-      "price_now": 46.88,
-      "last_updated": "2026-12-10T13:37:55.411309",
+      "price_now": 46.11000061035156,
+      "last_updated": "2026-12-22T10:44:22.108098",
       "source": "google_finance"
     },
     "PFRM3": {
       "ticker": "PFRM3",
-      "price_now": 7.99,
-      "last_updated": "2026-12-10T13:38:37.425071",
+      "price_now": 7.760000228881836,
+      "last_updated": "2026-12-22T10:46:15.770857",
       "source": "google_finance"
     },
     "PGMN3": {
@@ -1796,8 +1810,8 @@
     },
     "PLPL3": {
       "ticker": "PLPL3",
-      "price_now": 4.09,
-      "last_updated": "2026-12-10T13:37:42.349331",
+      "price_now": 4.329999923706055,
+      "last_updated": "2026-12-22T10:44:47.968796",
       "source": "google_finance"
     },
     "PMAM3": {
@@ -1808,26 +1822,26 @@
     },
     "PNVL3": {
       "ticker": "PNVL3",
-      "price_now": 11.31,
-      "last_updated": "2026-12-10T13:39:28.089856",
+      "price_now": 11.65999984741211,
+      "last_updated": "2026-12-22T10:46:21.482985",
       "source": "google_finance"
     },
     "POMO3": {
       "ticker": "POMO3",
-      "price_now": 2.94,
-      "last_updated": "2026-12-10T13:37:32.462905",
+      "price_now": 2.9600000381469727,
+      "last_updated": "2026-12-22T10:42:53.076105",
       "source": "google_finance"
     },
     "POMO4": {
       "ticker": "POMO4",
-      "price_now": 3.05,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 3.069999933242798,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "POSI3": {
       "ticker": "POSI3",
-      "price_now": 3.39,
-      "last_updated": "2026-12-10T13:39:29.446176",
+      "price_now": 3.359999895095825,
+      "last_updated": "2026-12-22T10:47:03.165528",
       "source": "google_finance"
     },
     "PPAR3": {
@@ -1856,9 +1870,11 @@
     },
     "PSSA3": {
       "ticker": "PSSA3",
-      "price_now": 41.05,
-      "last_updated": "2026-12-10T13:39:09.535010",
-      "source": "google_finance"
+      "price_now": 40.25,
+      "last_updated": "2026-12-22T10:43:40.797956",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "PTBL3": {
       "ticker": "PTBL3",
@@ -1874,8 +1890,8 @@
     },
     "RADL3": {
       "ticker": "RADL3",
-      "price_now": 15.6,
-      "last_updated": "2026-12-10T13:39:25.491292",
+      "price_now": 15.890000343322754,
+      "last_updated": "2026-12-22T10:46:39.643065",
       "source": "google_finance"
     },
     "RAIL3": {
@@ -1892,8 +1908,8 @@
     },
     "RANI3": {
       "ticker": "RANI3",
-      "price_now": 7.33,
-      "last_updated": "2026-12-10T13:37:52.690883",
+      "price_now": 7.210000038146973,
+      "last_updated": "2026-12-22T10:44:17.007761",
       "source": "google_finance"
     },
     "RAPT3": {
@@ -1922,14 +1938,14 @@
     },
     "RDOR3": {
       "ticker": "RDOR3",
-      "price_now": 35.81,
-      "last_updated": "2026-12-10T13:38:17.253929",
+      "price_now": 36.189998626708984,
+      "last_updated": "2026-12-22T10:46:10.709630",
       "source": "google_finance"
     },
     "RECV3": {
       "ticker": "RECV3",
-      "price_now": 9.63,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 10.319999694824219,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "REDE3": {
@@ -1940,8 +1956,8 @@
     },
     "RENT3": {
       "ticker": "RENT3",
-      "price_now": 27.0,
-      "last_updated": "2026-12-10T13:39:39.709612",
+      "price_now": 29.209999084472656,
+      "last_updated": "2026-12-22T10:46:26.563058",
       "source": "google_finance"
     },
     "RENT4": {
@@ -1970,8 +1986,8 @@
     },
     "ROMI3": {
       "ticker": "ROMI3",
-      "price_now": 5.42,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 5.480000019073486,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "RPAD3": {
@@ -2012,44 +2028,44 @@
     },
     "SANB11": {
       "ticker": "SANB11",
-      "price_now": 27.18000030517578,
-      "last_updated": "2026-12-10T13:38:50.305196",
+      "price_now": 26.56999969482422,
+      "last_updated": "2026-12-22T10:44:53.330592",
       "source": "google_finance"
     },
     "SANB3": {
       "ticker": "SANB3",
-      "price_now": 13.61,
-      "last_updated": "2026-12-10T13:38:51.656836",
+      "price_now": 13.329999923706055,
+      "last_updated": "2026-12-22T10:44:56.106509",
       "source": "google_finance"
     },
     "SANB4": {
       "ticker": "SANB4",
-      "price_now": 13.54,
-      "last_updated": "2026-12-10T13:38:54.437416",
+      "price_now": 13.220000267028809,
+      "last_updated": "2026-12-22T10:45:29.593962",
       "source": "google_finance"
     },
     "SAPR11": {
       "ticker": "SAPR11",
-      "price_now": 32.67,
-      "last_updated": "2026-12-10T13:38:38.473169",
+      "price_now": 34.41999816894531,
+      "last_updated": "2026-12-22T10:45:14.381802",
       "source": "google_finance"
     },
     "SAPR3": {
       "ticker": "SAPR3",
-      "price_now": 7.23,
-      "last_updated": "2026-12-10T13:38:39.512340",
+      "price_now": 7.760000228881836,
+      "last_updated": "2026-12-22T10:45:16.920899",
       "source": "google_finance"
     },
     "SAPR4": {
       "ticker": "SAPR4",
-      "price_now": 6.33,
-      "last_updated": "2026-12-10T13:38:40.582634",
+      "price_now": 6.630000114440918,
+      "last_updated": "2026-12-22T10:45:19.452046",
       "source": "google_finance"
     },
     "SAUD3": {
       "ticker": "SAUD3",
-      "price_now": 15.01,
-      "last_updated": "2026-12-10T13:38:41.916969",
+      "price_now": 14.899999618530273,
+      "last_updated": "2026-12-22T10:45:37.283635",
       "source": "google_finance"
     },
     "SBFG3": {
@@ -2060,8 +2076,8 @@
     },
     "SBSP3": {
       "ticker": "SBSP3",
-      "price_now": 27.3,
-      "last_updated": "2026-12-10T13:38:31.161670",
+      "price_now": 27.450000762939453,
+      "last_updated": "2026-12-22T10:44:37.568529",
       "source": "google_finance"
     },
     "SCAR3": {
@@ -2090,8 +2106,8 @@
     },
     "SHUL4": {
       "ticker": "SHUL4",
-      "price_now": 3.99,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 3.950000047683716,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "SIMH3": {
@@ -2102,8 +2118,8 @@
     },
     "SLCE3": {
       "ticker": "SLCE3",
-      "price_now": 17.11,
-      "last_updated": "2026-12-10T13:39:18.988053",
+      "price_now": 17.229999542236328,
+      "last_updated": "2026-12-22T10:47:08.510972",
       "source": "google_finance"
     },
     "SMFT3": {
@@ -2174,20 +2190,20 @@
     },
     "TAEE11": {
       "ticker": "TAEE11",
-      "price_now": 38.36,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 38.900001525878906,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "TAEE3": {
       "ticker": "TAEE3",
-      "price_now": 12.72,
-      "last_updated": "2026-12-10T13:38:25.060944",
+      "price_now": 12.90999984741211,
+      "last_updated": "2026-12-22T10:43:25.609140",
       "source": "google_finance"
     },
     "TAEE4": {
       "ticker": "TAEE4",
-      "price_now": 12.86,
-      "last_updated": "2026-12-10T13:38:26.469716",
+      "price_now": 13.029999732971191,
+      "last_updated": "2026-12-22T10:43:28.141016",
       "source": "google_finance"
     },
     "TASA3": {
@@ -2246,20 +2262,20 @@
     },
     "TFCO4": {
       "ticker": "TFCO4",
-      "price_now": 9.03,
-      "last_updated": "2026-12-10T13:38:11.711500",
+      "price_now": 8.930000305175781,
+      "last_updated": "2026-12-22T10:44:40.091126",
       "source": "google_finance"
     },
     "TGMA3": {
       "ticker": "TGMA3",
-      "price_now": 30.84,
-      "last_updated": "2026-12-10T13:37:24.842131",
+      "price_now": 31.020000457763672,
+      "last_updated": "2026-12-22T10:43:11.739490",
       "source": "google_finance"
     },
     "TIMS3": {
       "ticker": "TIMS3",
-      "price_now": 21.42,
-      "last_updated": "2026-12-10T13:38:14.588067",
+      "price_now": 21.469999313354492,
+      "last_updated": "2026-12-22T10:46:24.027583",
       "source": "google_finance"
     },
     "TOKY3": {
@@ -2270,8 +2286,8 @@
     },
     "TOTS3": {
       "ticker": "TOTS3",
-      "price_now": 30.86,
-      "last_updated": "2026-12-10T13:38:32.500109",
+      "price_now": 31.239999771118164,
+      "last_updated": "2026-12-22T10:45:57.730028",
       "source": "google_finance"
     },
     "TPIS3": {
@@ -2282,8 +2298,8 @@
     },
     "TRIS3": {
       "ticker": "TRIS3",
-      "price_now": 4.66,
-      "last_updated": "2026-12-10T13:37:39.578042",
+      "price_now": 4.690000057220459,
+      "last_updated": "2026-12-22T10:44:50.490761",
       "source": "google_finance"
     },
     "TTEN3": {
@@ -2318,14 +2334,14 @@
     },
     "UGPA3": {
       "ticker": "UGPA3",
-      "price_now": 31.03,
-      "last_updated": "2026-12-10T13:39:04.831023",
+      "price_now": 31.90999984741211,
+      "last_updated": "2026-12-22T10:46:13.233550",
       "source": "google_finance"
     },
     "UNIP3": {
       "ticker": "UNIP3",
-      "price_now": 43.9,
-      "last_updated": "2026-12-10T13:39:20.078282",
+      "price_now": 42.29999923706055,
+      "last_updated": "2026-12-22T10:46:42.492584",
       "source": "google_finance"
     },
     "UNIP5": {
@@ -2336,8 +2352,8 @@
     },
     "UNIP6": {
       "ticker": "UNIP6",
-      "price_now": 44.67,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 42.810001373291016,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "USIM3": {
@@ -2360,33 +2376,35 @@
     },
     "VALE3": {
       "ticker": "VALE3",
-      "price_now": 57.59,
-      "last_updated": "2026-12-10T13:39:41.036523",
+      "price_now": 54.56999969482422,
+      "last_updated": "2026-12-22T10:46:45.019902",
       "source": "google_finance"
     },
     "VAMO3": {
       "ticker": "VAMO3",
-      "price_now": 2.69,
-      "last_updated": "2026-12-10T13:38:44.276126",
+      "price_now": 2.8299999237060547,
+      "last_updated": "2026-12-22T10:45:39.821956",
       "source": "google_finance"
     },
     "VBBR3": {
       "ticker": "VBBR3",
-      "price_now": 32.71,
-      "last_updated": "2026-12-10T13:39:46.348823",
+      "price_now": 32.220001220703125,
+      "last_updated": "2026-12-22T10:46:50.358886",
       "source": "google_finance"
     },
     "VITT3": {
       "ticker": "VITT3",
-      "price_now": 2.59,
-      "last_updated": "2026-12-10T13:39:16.156341",
+      "price_now": 2.609999895095825,
+      "last_updated": "2026-12-22T10:46:00.566071",
       "source": "google_finance"
     },
     "VIVA3": {
       "ticker": "VIVA3",
-      "price_now": 14.13,
-      "last_updated": "2026-12-10T13:37:50.312048",
-      "source": "google_finance"
+      "price_now": 14.15999984741211,
+      "last_updated": "2026-12-22T10:43:43.310770",
+      "source": "google_finance",
+      "fetch_failed": true,
+      "fetch_failed_at": "2026-12-22T10:44:00.180907"
     },
     "VIVR3": {
       "ticker": "VIVR3",
@@ -2396,8 +2414,8 @@
     },
     "VIVT3": {
       "ticker": "VIVT3",
-      "price_now": 34.28,
-      "last_updated": "2026-12-10T13:39:05.883907",
+      "price_now": 35.630001068115234,
+      "last_updated": "2026-12-22T10:45:55.173333",
       "source": "google_finance"
     },
     "VLID3": {
@@ -2420,8 +2438,8 @@
     },
     "VULC3": {
       "ticker": "VULC3",
-      "price_now": 9.23,
-      "last_updated": "2026-12-10T13:32:35.071621",
+      "price_now": 8.920000076293945,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "VVEO3": {
@@ -2438,8 +2456,8 @@
     },
     "WEGE3": {
       "ticker": "WEGE3",
-      "price_now": 47.82,
-      "last_updated": "2026-12-10T13:38:20.351570",
+      "price_now": 46.86000061035156,
+      "last_updated": "2026-12-22T10:45:42.372427",
       "source": "google_finance"
     },
     "WEST3": {
@@ -2462,8 +2480,8 @@
     },
     "WIZC3": {
       "ticker": "WIZC3",
-      "price_now": 6.42,
-      "last_updated": "2026-12-10T13:34:17.717460",
+      "price_now": 6.369999885559082,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "WLMM3": {
@@ -2486,70 +2504,70 @@
     },
     "BTHF11": {
       "ticker": "BTHF11",
-      "price_now": 7.67,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 7.690000057220459,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "GARE11": {
       "ticker": "GARE11",
-      "price_now": 7.91,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 7.789999961853027,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "TRXF11": {
       "ticker": "TRXF11",
-      "price_now": 50.22,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 47.189998626708984,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "MXRF11": {
       "ticker": "MXRF11",
-      "price_now": 8.51,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 8.539999961853027,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "RZTR11": {
       "ticker": "RZTR11",
-      "price_now": 66.0,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 65.41000366210938,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "IRIM11": {
       "ticker": "IRIM11",
-      "price_now": 55.66,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 54.79999923706055,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "HGLG11": {
       "ticker": "HGLG11",
-      "price_now": 140.49,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 146.6999969482422,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "VGHF11": {
       "ticker": "VGHF11",
-      "price_now": 3.93,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 3.809999942779541,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "BTLG11": {
       "ticker": "BTLG11",
-      "price_now": 96.17,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 95.95999908447266,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "XPLG11": {
       "ticker": "XPLG11",
-      "price_now": 87.85,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 82.0999984741211,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     },
     "XPML11": {
       "ticker": "XPML11",
-      "price_now": 86.67,
-      "last_updated": "2026-12-10T13:39:16.670146",
+      "price_now": 86.97000122070312,
+      "last_updated": "2026-12-22T10:36:36.871899",
       "source": "google_finance"
     }
   },
-  "last_updated": "2026-12-10T13:39:50.032964"
+  "last_updated": "2026-12-22T10:47:16.124084"
 }

@@ -1298,6 +1298,9 @@ td:first-child  { color: var(--muted); font-size: 12px; }
       <div class="price-cards" id="priceCards"></div>
     </div>
 
+    <!-- Plano de Montagem em 3 Tranches & Guarda Fiscal DARF (Etapa 5) -->
+    <div id="positionPlanBox" style="margin-bottom:14px"></div>
+
     <!-- Price + volume chart -->
     <div class="chart-section">
       <div class="chart-header-row">
@@ -1472,8 +1475,9 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 let allData     = [];
 let _portfolioTickers = new Set();   // tickers em custódia — destaque no Screening
 let _portfolioAvgPrices = {};        // { ticker: preço médio } — linha de PM no gráfico do modal
-let sortCol     = 'p_now_p_min';
+let sortCol     = 'entry_priority';
 let sortDir     = 'asc';
+let dedupClassesOnly = true;
 
 // Ordem customizada da coluna Sinal
 const ZONE_RANK = { COMPRA_FORTE: 1, COMPRA: 2, MONITORAR: 3, CARO: 4 };
@@ -1581,6 +1585,16 @@ document.querySelectorAll('thead th').forEach(th => {
 function renderTable() {
   let data = [...allData];
 
+  // Deduplicação ON/PN/UNT (preserva sempre Carteira ∪ Favoritos ∪ Radar)
+  if (dedupClassesOnly) {
+    data = data.filter(s =>
+      s.is_canonical_class !== false
+      || _portfolioTickers.has(s.ticker)
+      || isFavorito(s.ticker)
+      || isInRadar(s.ticker)
+    );
+  }
+
   // Filter
   if (hideAcima && zoneFilter !== 'CARO') data = data.filter(s => s.zone !== 'CARO');
   if (zoneFilter !== 'ALL') data = data.filter(s => s.zone === zoneFilter);
@@ -1592,6 +1606,14 @@ function renderTable() {
 
   // Sort
   data.sort((a, b) => {
+    if (sortCol === 'entry_priority') {
+      const pa = a.entry_priority != null ? a.entry_priority : 9;
+      const pb = b.entry_priority != null ? b.entry_priority : 9;
+      if (pa !== pb) return sortDir === 'asc' ? (pa - pb) : (pb - pa);
+      const ra = a.unified_rank || 0, rb = b.unified_rank || 0;
+      if (ra !== rb) return rb - ra;
+      return (a.p_now_p_min || 9999) - (b.p_now_p_min || 9999);
+    }
     if (sortCol === 'zone') {
       const diff = _zoneRank(a) - _zoneRank(b);
       return sortDir === 'asc' ? diff : -diff;
@@ -1618,11 +1640,16 @@ function renderTable() {
     const barWidth  = ratioBarWidth(ratio);
     const inPortfolio = _portfolioTickers.has(s.ticker);
 
+    const sibs = Array.isArray(s.sibling_classes) ? s.sibling_classes : [];
+    const sibBadge = (dedupClassesOnly && sibs.length > 0)
+      ? `<span style="margin-left:4px;padding:1px 4px;border-radius:4px;background:rgba(88,166,255,.14);color:var(--blue);font-size:9px;font-weight:600" data-tip="Outras classes do mesmo emissor:\n${sibs.map(x => `${x.ticker}: ${x.price_now != null ? 'R$ '+x.price_now.toFixed(2) : '—'}${x.dy_real != null ? ' (DY '+x.dy_real.toFixed(1)+'%)' : ''}`).join('\n')}">+${sibs.length}</span>`
+      : '';
+
     return `<tr${inPortfolio ? ' class="in-portfolio"' : ''} onclick="openDetail('${s.ticker}', event)">
       <td${inPortfolio ? ' title="Na carteira"' : ''}>${i + 1}</td>
       <td class="col-ticker">
         <a class="ticker-link" href="https://www.google.com/finance/quote/${s.ticker}:BVMF?window=1Y"
-           target="_blank" onclick="event.stopPropagation()">${s.ticker}</a>${priceUnavailableIcon(s)}${silverIcon}${goldIcon}${bronzeIcon}${buffettSealIcon}
+           target="_blank" onclick="event.stopPropagation()">${s.ticker}</a>${sibBadge}${priceUnavailableIcon(s)}${silverIcon}${goldIcon}${bronzeIcon}${buffettSealIcon}
       </td>
       <td>${fmt2(s.price_now)}</td>
       <td class="pos">${s.dy_real != null ? s.dy_real.toFixed(2) : nd()}</td>
@@ -1655,13 +1682,41 @@ function renderTable() {
       </td>
       <td style="color:${accColor(s.accumulation_score)};font-weight:600">${s.accumulation_score != null ? s.accumulation_score.toFixed(1) : nd()}</td>
       <td style="color:${accRecentColor(s.accumulation_30d_days, s.accumulation_30d_total)};font-weight:600">${s.accumulation_30d_days != null && s.accumulation_30d_total > 0 ? (s.accumulation_30d_days / s.accumulation_30d_total * 100).toFixed(1) : nd()}</td>
-      <td class="col-zone"><span class="badge badge-${s.zone}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${s.ticker}')" title="Ver indicadores técnicos">${zoneLbl(s.zone)}</span></td>
+      <td class="col-zone"><span class="badge badge-${s.zone}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${s.ticker}')" title="${quadrantTip(s)}">${quadrantSignalLbl(s)}</span></td>
     </tr>`;
   }).join('');
 }
 
 function zoneLbl(z) {
   return { COMPRA_FORTE:'▲ FORTE', COMPRA:'▲ COMPRA', MONITORAR:'◉ AGUARDAR', CARO:'▲ ACIMA', SEM_PRECO:'— S/PREÇO' }[z] || z;
+}
+
+function quadrantSignalLbl(s) {
+  if (!s || !s.quadrant) return zoneLbl(s ? s.zone : '');
+  const qMap = {
+    Q3_GATILHO_IDEAL: '🎯 GATILHO',
+    Q2_ACUMULACAO:    '🧲 ACUMULAR',
+    Q4_TENDENCIA:     '📈 TENDÊNCIA',
+    Q1_FACA_CAINDO:   '🔪 FACA CAINDO',
+    VETO_FUNDAMENTAL: '⛔ VETO ANO',
+  };
+  return qMap[s.quadrant] || zoneLbl(s.zone);
+}
+
+function quadrantTip(s) {
+  if (!s) return 'Ver indicadores técnicos';
+  const iasTxt = s.ias_score != null ? ` · IAS ${s.ias_score.toFixed(0)}/100` : '';
+  const trTxt  = s.swing_trend ? ` · Tendência ${s.swing_trend}` : '';
+  const qDesc = {
+    Q3_GATILHO_IDEAL: 'Q3 Gatilho Ideal: Desconto de valor + virada técnica confirmada (Lote 2)',
+    Q2_ACUMULACAO:    'Q2 Acumulação Institucional: Desconto relevante + absorção/estabilização (Lote 1)',
+    Q4_TENDENCIA:     'Q4 Tendência de Alta: MA20 > MA50 com margem razoável (Lote 3)',
+    Q1_FACA_CAINDO:   'Q1 Faca Caindo: Tendência de baixa abaixo da MA20 sem absorção IAS — aguarde fundo!',
+    VETO_FUNDAMENTAL: 'Veto Fundamental: Deterioração relevante no ano corrente — não iniciar compra forte',
+    CARO:             'Acima do Preço Justo e do Alvo Bazin',
+    NEUTRO_AGUARDAR:  'Neutro / Aguardar confluência técnica ou maior desconto',
+  }[s.quadrant] || 'Ver indicadores técnicos';
+  return `${qDesc}${iasTxt}${trTxt}\nClique para abrir o gráfico técnico`;
 }
 
 // ─── Gauge SVG (donut) ────────────────────────────────────────────
@@ -1721,15 +1776,16 @@ function renderScreeningSummary() {
     { label: '🥉', value: bronze,  color: '#cd7f32',        zone: null, vpa: false, gold: false, bronze: true,   buffett: false, title: 'Bronze: Abaixo do Alvo Bazin 6%, porém acima do VPA.\nAtrativo por dividendos, sem desconto sobre o valor patrimonial.' },
     { label: '<span style="color:#f5c518">★</span>',  value: buffett, color: '#f5c518',        zone: null, vpa: false, gold: false, bronze: false,  buffett: true,  title: 'Selo Buffett: Moat FORTE com FCF positivo e Owner Earnings positivo.\nEmpresas com vantagem competitiva durável e geração de caixa de alta qualidade.' },
     { label: 'BEST', value: bestCount, color: '#58a6ff', zone: null, vpa: false, gold: false, bronze: false, buffett: false, best: true, title: 'Barsi BEST: Bancos · Elétricas · Seguradoras · Transmissão de Energia.\nFiltro dos setores considerados essenciais por Luís Barsi Filho.\nRespeita o filtro ACIMA ativo.' },
+    { label: '1 Classe', value: dedupClassesOnly ? 'ON' : 'OFF', color: dedupClassesOnly ? '#2dd4bf' : 'var(--muted)', zone: null, vpa: false, gold: false, bronze: false, buffett: false, best: false, dedup: true, title: 'Agrupar classes ON/PN/UNT do mesmo emissor pela regra Barsi (maior DY sustentável entre classes líquidas ≥ R$ 1M/dia).\nNunca oculta ações presentes na sua Carteira, Favoritos ou Radar!' },
   ];
 
   document.getElementById('screeningSummary').innerHTML =
     `<div style="display:flex;gap:10px;padding:12px 12px 8px;flex-wrap:wrap;align-items:stretch">
       ${cards.map((c, i) => {
-        const isActive = c.acima ? !hideAcima : c.best ? bestOnly : c.gold ? goldOnly : c.bronze ? bronzeOnly : c.vpa ? vpaOnly : c.buffett ? buffettOnly : (!vpaOnly && !goldOnly && !bronzeOnly && !buffettOnly && !bestOnly && zoneFilter === c.zone);
+        const isActive = c.dedup ? dedupClassesOnly : c.acima ? !hideAcima : c.best ? bestOnly : c.gold ? goldOnly : c.bronze ? bronzeOnly : c.vpa ? vpaOnly : c.buffett ? buffettOnly : (!vpaOnly && !goldOnly && !bronzeOnly && !buffettOnly && !bestOnly && zoneFilter === c.zone);
         const activeStyle = isActive ? `outline:2px solid ${c.color};outline-offset:2px;` : '';
         const opacityStyle = c.acima && hideAcima ? 'opacity:0.4;' : '';
-        return `<div class="price-card summary-card" data-zone="${c.zone || ''}" data-vpa="${c.vpa}" data-gold="${c.gold}" data-bronze="${c.bronze}" data-buffett="${c.buffett || false}" data-acima="${c.acima || false}" data-best="${c.best || false}"
+        return `<div class="price-card summary-card" data-zone="${c.zone || ''}" data-vpa="${c.vpa}" data-gold="${c.gold}" data-bronze="${c.bronze}" data-buffett="${c.buffett || false}" data-acima="${c.acima || false}" data-best="${c.best || false}" data-dedup="${c.dedup || false}"
                   ${c.title ? `data-tip="${c.title}"` : ''}
                   style="cursor:pointer;transition:all .15s;${opacityStyle}${activeStyle}">
           <div class="pc-label">${c.label}</div>
@@ -1746,7 +1802,14 @@ function renderScreeningSummary() {
       const isBuffett = card.dataset.buffett === 'true';
       const isAcima   = card.dataset.acima   === 'true';
       const isBest    = card.dataset.best    === 'true';
+      const isDedup   = card.dataset.dedup   === 'true';
       const zone      = card.dataset.zone;
+      if (isDedup) {
+        dedupClassesOnly = !dedupClassesOnly;
+        renderScreeningSummary();
+        renderTable();
+        return;
+      }
       if (isAcima) {
         if (hideAcima) {
           hideAcima  = false;
@@ -1935,8 +1998,7 @@ async function loadDecision() {
   const json = await res.json();
   _applyDecision(json);
 
-  // default sort by p_now_p_min asc
-  document.querySelector('th[data-col="p_now_p_min"]').classList.add('sorted-asc');
+  // default sort by entry_priority asc (Confluência Valor × Momento)
   renderScreeningSummary();
   renderTable();
   requestAnimationFrame(syncStickyOffsets);
@@ -2045,6 +2107,8 @@ async function openDetail(ticker, e) {
   elemCard.dataset.ticker = ticker;
   elemCard.innerHTML = `<div class="elem-symbol" style="color:var(--muted)">${ticker}</div>`;
   document.getElementById('priceCards').innerHTML = '<div style="color:var(--muted)">Carregando…</div>';
+  const ppBox = document.getElementById('positionPlanBox');
+  if (ppBox) ppBox.innerHTML = '';
   document.getElementById('critList').innerHTML   = '';
   document.getElementById('critSummary').textContent = '';
   document.getElementById('indGrid').innerHTML    = '';
@@ -2078,6 +2142,7 @@ async function openDetail(ticker, e) {
   // ── Render immediately with fast data
   renderElementCard(ticker, effectiveDec, valRes);
   renderPriceCards(effectiveDec, valRes);
+  renderPositionPlan(valRes.position_plan || null, valRes, effectiveDec);
   renderCriteria(valRes.flags || {});
   renderIndicators(valRes.indicators || {});
   renderPiotroski(valRes.piotroski || null);
@@ -2243,6 +2308,22 @@ function renderElementCard(ticker, dec, val) {
         ? `<div style="margin-top:4px;font-size:9px;color:var(--yellow);text-align:center">🛡 Trava ativa: FORTE → AGUARDAR</div>`
         : '';
       return `<div style="margin-top:6px;padding:3px 8px;border-radius:12px;background:${cfg.bg};color:${cfg.col};font-size:10px;font-weight:600;text-align:center">${cfg.icon} ${cfg.txt} · ${lbl}${yoyTxt}</div>${vetoHtml}`;
+    })()}
+    ${(() => {
+      const q = val.quadrant || dec.quadrant;
+      const ias = val.ias_score != null ? val.ias_score : dec.ias_score;
+      if (!q && ias == null) return '';
+      const qMeta = {
+        Q3_GATILHO_IDEAL: { lbl: '🎯 Q3 Gatilho Ideal', col: 'var(--green-s)', bg: 'rgba(57,211,83,.14)' },
+        Q2_ACUMULACAO:    { lbl: '🧲 Q2 Acumulação',    col: '#2dd4bf',        bg: 'rgba(45,212,191,.14)' },
+        Q4_TENDENCIA:     { lbl: '📈 Q4 Tendência',     col: 'var(--blue)',    bg: 'rgba(88,166,255,.14)' },
+        Q1_FACA_CAINDO:   { lbl: '🔪 Q1 Faca Caindo',   col: 'var(--red)',     bg: 'rgba(248,81,73,.14)' },
+        VETO_FUNDAMENTAL: { lbl: '⛔ Veto Fundamental', col: 'var(--red)',     bg: 'rgba(248,81,73,.14)' },
+        CARO:             { lbl: '💸 Acima do Justo',   col: 'var(--red)',     bg: 'rgba(248,81,73,.10)' },
+        NEUTRO_AGUARDAR:  { lbl: '⏳ Neutro / Aguardar', col: 'var(--muted)',  bg: 'rgba(139,148,158,.12)' },
+      }[q] || { lbl: q || 'Timing', col: 'var(--muted)', bg: 'rgba(139,148,158,.12)' };
+      const iasPart = ias != null ? ` · IAS ${ias.toFixed(0)}/100` : '';
+      return `<div style="margin-top:5px;padding:3px 8px;border-radius:12px;background:${qMeta.bg};color:${qMeta.col};font-size:10px;font-weight:600;text-align:center">${qMeta.lbl}${iasPart}</div>`;
     })()}
     <hr class="elem-divider">
     ${foraWarning}
@@ -2725,16 +2806,21 @@ function renderPriceCards(dec, val) {
         }
         return html;
       })() },
+    { label: 'Fluxo IAS (EOD)',
+      value: (val.ias_score != null ? val.ias_score : dec.ias_score) != null ? (val.ias_score != null ? val.ias_score : dec.ias_score).toFixed(0) + '/100' : (dec.accumulation_score != null ? dec.accumulation_score.toFixed(0) + '%' : '—'),
+      sub: (val.ias_score != null || dec.ias_score != null) ? 'absorção institucional' : 'acumulação 6m Barsi',
+      cls: ((val.ias_score ?? dec.ias_score ?? 0) >= 55) ? 'pc-green' : (((val.ias_score ?? dec.ias_score ?? 0) >= 40) ? 'pc-yellow' : ''),
+      tip: 'Institutional Accumulation Score (IAS 0–100, barras fechadas EOD):\n• UDVR 21d (0–30): saldo volume comprador vs vendedor\n• OBV 21d (0–30): absorção com OBV subindo perto do fundo\n• CMF 20d (0–20): fechamento consistente na metade superior do pregão\n• Contração ATR (0–20): secagem de oferta fora de queda livre\n≥ 55 = acumulação institucional relevante.',
+      extra: (() => {
+        const ic = val.ias_components || dec.ias_components;
+        if (!ic) return '';
+        return `<div class="pc-fcf-row"><span class="pc-fcf-label">UDVR/OBV</span><span>${(ic.udvr||0).toFixed(0)} + ${(ic.obv||0).toFixed(0)} pts</span></div>`;
+      })() },
     { label: 'Acumulação 6m',
       value: dec.accumulation_score != null ? dec.accumulation_score.toFixed(1) + '%' : '—',
-      sub: 'Barsi · pressão compradora',
+      sub: 'Barsi · preço & vol < média',
       cls: dec.accumulation_score >= 60 ? 'pc-green' : dec.accumulation_score >= 40 ? 'pc-yellow' : '',
-      tip: 'Score de acumulação silenciosa Barsi nos últimos 6 meses.\n% de pregões em que o preço E o volume ficaram abaixo de suas médias móveis — padrão que indica compra institucional discreta.\nReferência: ≥ 50% é sinal relevante.' },
-    { label: 'Acumulação 30d',
-      value: acum30pct != null ? acum30pct.toFixed(1) + '%' : '—',
-      sub: 'pressão de médio prazo',
-      cls: acum30pct != null && acum30pct >= 60 ? 'pc-green' : acum30pct != null && acum30pct >= 40 ? 'pc-yellow' : '',
-      tip: 'Score de acumulação silenciosa nos últimos ~21 pregões (1 mês).\nMesmo critério Barsi — identifica pressão compradora de médio prazo.' },
+      tip: 'Score de acumulação silenciosa Barsi nos últimos 6 meses (% de pregões com preço e volume abaixo da média).' },
   ];
   document.getElementById('priceCards').innerHTML = cards.map(c =>
     `<div class="price-card" ${c.tip ? `data-tip="${c.tip.replace(/"/g, '&quot;').replace(/\n/g, '&#10;')}"` : ''}>
@@ -2748,6 +2834,59 @@ function renderPriceCards(dec, val) {
      <div class="pc-label" style="margin-bottom:4px">Dividendos por Ano</div>
      <canvas id="divChart" style="max-height:160px"></canvas>
    </div>`;
+}
+
+function renderPositionPlan(plan, val, dec) {
+  const box = document.getElementById('positionPlanBox');
+  if (!box) return;
+  if (!plan || !plan.tranches) { box.innerHTML = ''; return; }
+
+  const tierMap = {
+    CORE:     { lbl: 'CORE (Previdenciária / Moat Forte)', col: 'var(--green-s)' },
+    SOLID:    { lbl: 'SÓLIDA (Qualidade Moderada)',        col: 'var(--blue)' },
+    CYCLICAL: { lbl: 'CÍCLICA / TÁTICA',                   col: 'var(--yellow)' },
+  }[plan.tier] || { lbl: plan.tier, col: 'var(--fg)' };
+
+  const dg = plan.darf_guard || {};
+  const alertMap = {
+    ISENTO_DISPONIVEL:        { col: 'var(--green-s)', txt: 'Isento disponível' },
+    PROXIMO_DO_LIMITE:        { col: 'var(--yellow)',  txt: 'Próximo de R$ 20k' },
+    FRACIONAR_VENDA_PROX_MES: { col: 'var(--yellow)',  txt: 'Venda total excede R$ 20k — fracione entre meses' },
+    LIMITE_EXCEDIDO:          { col: 'var(--red)',     txt: 'Limite R$ 20k excedido no mês (15% IR s/ lucro)' },
+  }[dg.alert] || { col: 'var(--muted)', txt: dg.alert || '—' };
+
+  const trancheCards = (plan.tranches || []).map(tr => {
+    const lotParts = [];
+    if (tr.standard_shares > 0) lotParts.push(`<strong>${tr.standard_shares}</strong> ${tr.standard_ticker}`);
+    if (tr.fractional_shares > 0) lotParts.push(`<strong>${tr.fractional_shares}</strong> ${tr.fractional_ticker}`);
+    const lotStr = lotParts.length ? lotParts.join(' + ') : '0 ações (meta já atingida)';
+    return `<div style="flex:1;min-width:200px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:6px;padding:8px 10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <span style="font-size:11px;font-weight:700;color:var(--blue)">Tranche ${tr.tranche} (${tr.split_pct}%)</span>
+        <span style="font-size:11px;font-weight:600;color:var(--fg)">${fmtBRL(tr.allocation_brl)}</span>
+      </div>
+      <div style="font-size:12px;color:var(--green-s);margin-bottom:3px">${lotStr} ${tr.ref_price ? `@ R$ ${tr.ref_price.toFixed(2)}` : ''}</div>
+      <div style="font-size:10px;color:var(--muted);line-height:1.35">${tr.trigger}</div>
+    </div>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div style="background:var(--surface,#161b22);border:1px solid var(--border);border-radius:8px;padding:10px 12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <div style="font-size:11px;font-weight:700;letter-spacing:.4px;color:var(--fg)">📐 PLANO DE MONTAGEM EM 3 TRANCHES &amp; GUARDA FISCAL DARF</div>
+        <div style="font-size:11px;color:var(--muted)">
+          Perfil: <strong style="color:${tierMap.col}">${tierMap.lbl}</strong> ·
+          Meta: <strong>${plan.target_weight_pct.toFixed(1)}%</strong> (${fmtBRL(plan.target_value_brl)}${plan.is_simulated_capital ? ' s/ R$ 100k ref.' : ''}) ·
+          Atual: <strong>${plan.current_weight_pct.toFixed(1)}%</strong> (${plan.current_qty} un.) ·
+          Saldo a alocar: <strong style="color:var(--green-s)">${fmtBRL(plan.remaining_allocation_brl)}</strong>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">${trancheCards}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.06);font-size:11px;color:var(--muted)">
+        <span>🛡 <strong>Guarda DARF R$ 20.000/mês:</strong> Vendido no mês <strong>${fmtBRL(dg.sold_this_month_brl || 0)}</strong> · Folga isenta restante <strong style="color:var(--green-s)">${fmtBRL(dg.exempt_remaining_brl || 0)}</strong> (até <strong>${dg.max_exempt_sell_shares || 0}</strong> ações deste ativo)</span>
+        <span style="color:${alertMap.col};font-weight:600">${alertMap.txt}</span>
+      </div>
+    </div>`;
 }
 
 function makeBgAccumulPlugin(rawVolumes, avgC, avgV) {
