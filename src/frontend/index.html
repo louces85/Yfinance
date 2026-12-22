@@ -2381,9 +2381,11 @@ function _decFromVal(ticker, val) {
   const cy   = val.current_year || {};
   return {
     ticker,
+    emitter_code:         val.emitter_code || ticker.slice(0, 4),
     archetype:            val.archetype || null,
     zone:                 val.zone,
     quadrant:             val.quadrant || null,
+    entry_priority:       val.entry_priority ?? null,
     price_now:            val.price_now,
     price_target_6pct:    val.price_target_6pct,
     price_target_8pct:    val.price_target_8pct,
@@ -2535,9 +2537,50 @@ function renderElementCard(ticker, dec, val) {
   renderRadarChart(dec, null);
 }
 
-// ─── Ranking do ticker no setor por BRank ─────────────────────────
-let _sectorRankState = { peers: [], currentTicker: null, page: 0 };
+// ─── Ranking do ticker no setor (Momento igual ao Screening | BRank) ─────────
+let _sectorRankMode  = 'momento'; // 'momento' | 'brank'
+let _sectorRankState = { rawPeers: [], peers: [], currentTicker: null, page: 0 };
 const _SECTOR_RANK_PAGE_SIZE = 5;
+
+function _sortSectorPeers(list, mode) {
+  const arr = [...list];
+  if (mode === 'brank') {
+    arr.sort((a, b) => {
+      const ra = a.unified_rank, rb = b.unified_rank;
+      if (ra == null && rb == null) return 0;
+      if (ra == null) return 1;
+      if (rb == null) return -1;
+      if (rb !== ra) return rb - ra;
+      const pa = a.entry_priority != null ? a.entry_priority : 9;
+      const pb = b.entry_priority != null ? b.entry_priority : 9;
+      return pa - pb;
+    });
+  } else {
+    // Mesma cascata do Screening: Prioridade Valor × Momento ↑ → Sub-ordem Quadrante ↑ → BRank ↓ → Dist. Mín. ↑
+    arr.sort((a, b) => {
+      const pa = a.entry_priority != null ? a.entry_priority : 9;
+      const pb = b.entry_priority != null ? b.entry_priority : 9;
+      if (pa !== pb) return pa - pb;
+      const qa = _zoneRank(a), qb = _zoneRank(b);
+      if (qa !== qb) return qa - qb;
+      const ra = a.unified_rank != null ? a.unified_rank : -1;
+      const rb = b.unified_rank != null ? b.unified_rank : -1;
+      if (ra !== rb) return rb - ra;
+      return (a.p_now_p_min || 9999) - (b.p_now_p_min || 9999);
+    });
+  }
+  return arr;
+}
+
+function _setSectorRankMode(mode) {
+  _sectorRankMode = mode;
+  const sorted = _sortSectorPeers(_sectorRankState.rawPeers || [], _sectorRankMode);
+  const idx = sorted.findIndex(p => p.ticker === _sectorRankState.currentTicker);
+  _sectorRankState.peers = sorted;
+  _sectorRankState.page  = idx >= 0 ? Math.floor(idx / _SECTOR_RANK_PAGE_SIZE) : 0;
+  const box = document.getElementById('sectorRankBox');
+  if (box) box.innerHTML = _sectorRankBodyHTML();
+}
 
 function _renderSectorRanking(dec) {
   if (!dec || !dec.ticker) return '';
@@ -2546,42 +2589,60 @@ function _renderSectorRanking(dec) {
     : (dec.sector && dec.sector !== '-' ? dec.sector : null);
   if (!sectorKey) return '';
 
-  let peers = (allData || []).filter(s => {
+  const curEmitter = dec.emitter_code || dec.ticker.slice(0, 4);
+
+  // Deduplica ON/PN/UNT por emissor (1 empresa = 1 posição), mantendo sempre o ticker aberto
+  let rawPeers = (allData || []).filter(s => {
     const k = (s.segmento && s.segmento !== '-')
       ? s.segmento
       : ((s.sector && s.sector !== '-') ? s.sector : null);
-    return k === sectorKey;
+    if (k !== sectorKey) return false;
+    if (s.ticker === dec.ticker) return true;
+    const em = s.emitter_code || (s.ticker ? s.ticker.slice(0, 4) : '');
+    if (em === curEmitter) return false;
+    return s.is_canonical_class !== false;
   });
 
-  // Garante que o ticker atual apareça mesmo sem unified_rank (FORA_CRITERIOS)
-  if (!peers.find(p => p.ticker === dec.ticker)) {
-    peers = peers.concat([{
-      ticker: dec.ticker,
-      unified_rank: dec.unified_rank != null ? dec.unified_rank : null,
-      zone: dec.zone,
-      segmento: dec.segmento,
-      sector: dec.sector,
+  // Garante que o ticker atual apareça mesmo se FORA_CRITERIOS
+  if (!rawPeers.find(p => p.ticker === dec.ticker)) {
+    rawPeers = rawPeers.concat([{
+      ticker:         dec.ticker,
+      emitter_code:   curEmitter,
+      unified_rank:   dec.unified_rank != null ? dec.unified_rank : null,
+      zone:           dec.zone,
+      quadrant:       dec.quadrant || null,
+      entry_priority: dec.entry_priority != null ? dec.entry_priority : 9,
+      p_now_p_min:    dec.p_now_p_min != null ? dec.p_now_p_min : 9999,
+      segmento:       dec.segmento,
+      sector:         dec.sector,
+      _isFora:        dec.unified_rank == null,
     }]);
   }
-  if (peers.length < 2) return '';
+  if (rawPeers.length < 2) return '';
 
-  // Ordena: com BRank primeiro (desc), null por último
-  peers.sort((a, b) => {
-    const ra = a.unified_rank, rb = b.unified_rank;
-    if (ra == null && rb == null) return 0;
-    if (ra == null) return 1;
-    if (rb == null) return -1;
-    return rb - ra;
-  });
-
-  const idx = peers.findIndex(p => p.ticker === dec.ticker);
+  const sorted = _sortSectorPeers(rawPeers, _sectorRankMode);
+  const idx = sorted.findIndex(p => p.ticker === dec.ticker);
   const pageOfCurrent = idx >= 0 ? Math.floor(idx / _SECTOR_RANK_PAGE_SIZE) : 0;
 
-  _sectorRankState = { peers, currentTicker: dec.ticker, page: pageOfCurrent };
+  _sectorRankState = { rawPeers, peers: sorted, currentTicker: dec.ticker, page: pageOfCurrent };
 
-  return `<div id="sectorRankBox" style="margin-top:8px;border:1px solid var(--border);border-radius:4px;padding:6px 2px">
+  return `<div id="sectorRankBox" style="margin-top:8px;border:1px solid var(--border);border-radius:4px;padding:6px 4px">
     ${_sectorRankBodyHTML()}
   </div>`;
+}
+
+function _sectorPeerSignalInfo(p) {
+  const q = _effectiveQuadrant(p);
+  const qMap = {
+    Q3_GATILHO_IDEAL: { lbl: '🎯 gatilho',  col: 'var(--green-s)' },
+    Q2_ACUMULACAO:    { lbl: '🧲 acumular', col: '#2dd4bf' },
+    Q4_TENDENCIA:     { lbl: '📈 tend.',    col: 'var(--blue)' },
+    NEUTRO_AGUARDAR:  { lbl: '◉ aguardar', col: 'var(--yellow)' },
+    Q1_FACA_CAINDO:   { lbl: '🔪 faca',     col: '#f0883e' },
+    VETO_FUNDAMENTAL: { lbl: '⛔ veto',     col: 'var(--red)' },
+    CARO:             { lbl: '💸 acima',    col: 'var(--red)' },
+  };
+  return qMap[q] || { lbl: p.zone || '', col: 'var(--muted)' };
 }
 
 function _sectorRankBodyHTML() {
@@ -2591,47 +2652,50 @@ function _sectorRankBodyHTML() {
   const start = page * _SECTOR_RANK_PAGE_SIZE;
   const end = Math.min(total, start + _SECTOR_RANK_PAGE_SIZE);
   const idxCurrent = peers.findIndex(p => p.ticker === currentTicker);
-  const pos = idxCurrent >= 0 && peers[idxCurrent].unified_rank != null ? (idxCurrent + 1) : null;
+  const pos = idxCurrent >= 0 ? (idxCurrent + 1) : null;
 
-  const rankColor = br => br == null ? 'var(--muted)' : (br >= 70 ? 'var(--green-s)' : br >= 45 ? 'var(--yellow)' : 'var(--red)');
-  const zoneColors = {
-    COMPRA_FORTE: 'var(--green-s)', COMPRA: 'var(--green)',
-    MONITORAR: 'var(--yellow)', CARO: 'var(--red)', SEM_PRECO: 'var(--muted)',
-  };
-  const zoneShort = { COMPRA_FORTE:'forte', COMPRA:'compra', MONITORAR:'aguardar', CARO:'acima', SEM_PRECO:'s/preço' };
+  const rankColor = br => br == null ? 'var(--muted)' : (br >= 65 ? 'var(--green-s)' : br >= 45 ? 'var(--yellow)' : 'var(--red)');
 
   const rows = peers.slice(start, end).map((p, i) => {
     const rank = start + i + 1;
     const isCurrent = p.ticker === currentTicker;
     const br = p.unified_rank;
-    const isForaC = br == null;
     const c = rankColor(br);
     const bg = isCurrent ? 'rgba(245,158,24,.28)' : 'transparent';
     const border = isCurrent ? '1px solid rgba(245,158,24,.7)' : '1px solid transparent';
-    const zLbl = zoneShort[p.zone] || '';
-    const zCol = zoneColors[p.zone] || 'var(--muted)';
-    const zHtml = isForaC
+    const sig = _sectorPeerSignalInfo(p);
+    const zHtml = p._isFora
       ? `<span style="font-size:9px;color:var(--muted);font-style:italic">fora</span>`
-      : (zLbl ? `<span style="font-size:9px;color:${zCol}">(${zLbl})</span>` : '');
+      : (sig.lbl ? `<span style="font-size:9px;color:${sig.col};white-space:nowrap">(${sig.lbl})</span>` : '');
     const brTxt = br != null ? br.toFixed(0) : '—';
-    return `<div onclick="openDetail('${p.ticker}')" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 8px;font-size:10px;color:${c};font-weight:${isCurrent ? 700 : 500};cursor:pointer;background:${bg};border:${border};border-radius:3px">
-      <span style="display:flex;align-items:center;gap:5px;min-width:0">
-        <span>${rank} - ${p.ticker}</span>
+    return `<div onclick="openDetail('${p.ticker}')" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 6px;font-size:10px;color:${c};font-weight:${isCurrent ? 700 : 500};cursor:pointer;background:${bg};border:${border};border-radius:3px" title="BRank ${brTxt} · Sinal ${sig.lbl}">
+      <span style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden">
+        <span style="white-space:nowrap">${rank} - ${p.ticker}</span>
         ${zHtml}
       </span>
-      <span style="font-family:monospace">${brTxt}</span>
+      <span style="font-family:monospace;flex-shrink:0">${brTxt}</span>
     </div>`;
   }).join('');
 
   const nav = totalPages > 1 ? `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px 0;font-size:9px;color:var(--muted)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px 0;font-size:9px;color:var(--muted)">
       <button onclick="_sectorRankNav(-1);event.stopPropagation()" ${page === 0 ? 'disabled' : ''} style="background:none;border:none;color:${page === 0 ? 'var(--border)' : 'var(--text)'};cursor:${page === 0 ? 'default' : 'pointer'};font-size:11px;padding:0 4px">←</button>
       <span>${page + 1}/${totalPages}</span>
       <button onclick="_sectorRankNav(1);event.stopPropagation()" ${page === totalPages - 1 ? 'disabled' : ''} style="background:none;border:none;color:${page === totalPages - 1 ? 'var(--border)' : 'var(--text)'};cursor:${page === totalPages - 1 ? 'default' : 'pointer'};font-size:11px;padding:0 4px">→</button>
     </div>` : '';
 
+  const isMom = _sectorRankMode === 'momento';
+  const toggleHtml = `
+    <div style="display:inline-flex;border:1px solid var(--border);border-radius:4px;overflow:hidden;font-size:8.5px;flex-shrink:0">
+      <button type="button" onclick="_setSectorRankMode('momento');event.stopPropagation()" title="Ordenar igual ao Screening (Valor × Momento → BRank)" style="padding:1px 5px;border:none;cursor:pointer;background:${isMom ? 'rgba(45,212,191,.20)' : 'transparent'};color:${isMom ? '#2dd4bf' : 'var(--muted)'};font-weight:${isMom ? '700' : '500'}">Momento</button>
+      <button type="button" onclick="_setSectorRankMode('brank');event.stopPropagation()" title="Ordenar por qualidade estrutural (BRank decrescente)" style="padding:1px 5px;border:none;border-left:1px solid var(--border);cursor:pointer;background:${!isMom ? 'rgba(88,166,255,.20)' : 'transparent'};color:${!isMom ? 'var(--blue)' : 'var(--muted)'};font-weight:${!isMom ? '700' : '500'}">BRank</button>
+    </div>`;
+
   return `
-    <div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;text-align:center;margin-bottom:4px">Ranking no setor · ${pos || '—'}/${total} por BRank</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 4px;margin-bottom:5px">
+      <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;white-space:nowrap">Setor · ${pos || '—'}/${total}</span>
+      ${toggleHtml}
+    </div>
     ${rows}
     ${nav}
   `;
@@ -2932,7 +2996,7 @@ function renderPriceCards(dec, val) {
     ? `Piso R$ ${fvb.floor.toFixed(2)} · Teto R$ ${fvb.ceiling.toFixed(2)}`
     : `${modelLbl}`;
   const keExtra = fvb.ke_real_pct != null
-    ? `<div class="pc-fcf-row"><span class="pc-fcf-label">Ke real</span><span>${fvb.ke_real_pct.toFixed(2)}%${fvb.wacc_real_pct != null ? ' · WACC ' + fvb.wacc_real_pct.toFixed(2) + '%' : ''}</span></div>`
+    ? `<div class="pc-fcf-row"><span class="pc-fcf-label">${fvb.wacc_real_pct != null ? 'Ke / WACC' : 'Ke real'}</span><span>${fvb.ke_real_pct.toFixed(1)}%${fvb.wacc_real_pct != null ? ' · ' + fvb.wacc_real_pct.toFixed(1) + '%' : ''}</span></div>`
     : '';
 
   const rdcfExtra = (() => {
@@ -2940,8 +3004,8 @@ function renderPriceCards(dec, val) {
     const gi = rdcf.g_implied_real_pct;
     const gb = rdcf.g_benchmark_real_pct;
     const gCls = gi <= 0 ? 'pc-green' : (gb != null && gi <= gb ? 'pc-yellow' : 'pc-red');
-    const benchTxt = gb != null ? ` (hist ${gb >= 0 ? '+' : ''}${gb.toFixed(1)}%)` : '';
-    return `<div class="pc-fcf-row"><span class="pc-fcf-label">g impl. real</span><span class="${gCls}">${gi >= 0 ? '+' : ''}${gi.toFixed(1)}%${benchTxt}</span></div>`;
+    const benchTxt = gb != null ? ` (${gb >= 0 ? '+' : ''}${gb.toFixed(1)}%)` : '';
+    return `<div class="pc-fcf-row"><span class="pc-fcf-label">g impl.</span><span class="${gCls}">${gi >= 0 ? '+' : ''}${gi.toFixed(1)}%${benchTxt}</span></div>`;
   })();
 
   const convExtra = (() => {
@@ -2949,8 +3013,8 @@ function renderPriceCards(dec, val) {
     const sc = conv.score;
     const p = conv.pillars || {};
     const cCls = sc >= 2 ? 'pc-green' : (sc === 1 ? 'pc-yellow' : 'pc-red');
-    const dots = `${p.renda_sustentavel ? '✓' : '·'}Renda ${p.intrinseco_mos_e_g ? '✓' : '·'}VI ${p.relativo_pos_ir ? '✓' : '·'}Rel`;
-    return `<div class="pc-fcf-row"><span class="pc-fcf-label">Convergência</span><span class="${cCls}">${sc}/3 (${dots})</span></div>`;
+    const dots = `${p.renda_sustentavel ? '✓' : '·'}R ${p.intrinseco_mos_e_g ? '✓' : '·'}VI ${p.relativo_pos_ir ? '✓' : '·'}M`;
+    return `<div class="pc-fcf-row"><span class="pc-fcf-label">Pilares</span><span class="${cCls}">${sc}/3 (${dots})</span></div>`;
   })();
 
   const dyRealVal = (val.dy_real != null ? val.dy_real : dec.dy_real);
@@ -2966,17 +3030,17 @@ function renderPriceCards(dec, val) {
       sub: 'última cotação ao vivo',
       cls: '',
       tip: 'Último preço negociado em bolsa. Paridade ao vivo garantida entre Screening, Carteira e Modal.' },
-    { label: 'Preço Justo (Base)',
+    { label: 'Preço Justo',
       value: iv != null ? 'R$ ' + iv.toFixed(2) : '—',
       sub: bandSub,
       cls: (iv != null && livePrice) ? (iv > livePrice ? 'pc-green' : 'pc-red') : '',
       tip: `Banda de Preço Justo 100% invariante à cotação atual em moeda real constante.\nMotor setorial: ${modelLbl}.\nPiso conservador (+1,25 p.p. no Ke) | Base | Teto construtivo (−1,00 p.p. no Ke).`,
       extra: keExtra },
-    { label: 'Margem & Convergência',
+    { label: 'Margem & Conv.',
       value: mosDsp,
       sub: 'desconto ao Preço Justo',
       cls: mos != null ? (mos >= 20 ? 'pc-green' : mos >= 0 ? 'pc-yellow' : 'pc-red') : '',
-      tip: 'Margem de Segurança ao vivo: (Preço Justo Base − Preço Atual) ÷ Preço Justo Base.\nExpectativa implícita (Reverse DCF): crescimento real anual embutido na cotação atual.\nConvergência (0/3 a 3/3): Renda Sustentável + Intrínseco/Reverse DCF + Múltiplo Relativo Pós-IR.',
+      tip: 'Margem de Segurança ao vivo: (Preço Justo Base − Preço Atual) ÷ Preço Justo Base.\nExpectativa implícita (Reverse DCF): crescimento real anual embutido na cotação atual (vs histórico entre parênteses).\nPilares de Convergência (0/3 a 3/3): R = Renda Sustentável · VI = Intrínseco/Reverse DCF · M = Múltiplo Relativo Pós-IR.',
       extra: rdcfExtra + convExtra },
     { label: 'Target 6%',
       value: fmtR(t6Val),

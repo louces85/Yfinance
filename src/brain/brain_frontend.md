@@ -129,32 +129,12 @@ A linha **PM Carteira** (preço médio de compra) só aparece quando o ativo est
 
 #### Modal de Detalhe — Ranking no Setor (`#sectorRankBox`)
 
-Card compacto no rodapé do `#mElemCard` (abaixo do radar), listando os pares do mesmo setor/segmento ordenados por **BRank (`unified_rank`)** desc. Permite comparar o ticker atual com concorrentes diretos.
+Card compacto no rodapé do `#mElemCard` (abaixo do radar), listando os pares do mesmo setor/segmento **deduplicados por emissor (`1 Classe`)**, mantendo sempre o ticker atualmente aberto visível.
 
-Renderizado por `_renderSectorRanking(dec)` e `_sectorRankBodyHTML()` em `index.html`. Estado global `_sectorRankState = { peers, currentTicker, page }`.
-
-**Agrupamento (`sectorKey`):** prefere `dec.segmento` (mais específico); fallback para `dec.sector`. Valor `'-'` é tratado como ausente. Só renderiza se houver ≥2 peers no mesmo setor.
-
-**Fonte de dados:** filtra `allData` (carregado de `/api/decision`) pelo mesmo `sectorKey`. Se o ticker atual não estiver em `allData` (caso **FORA_CRITERIOS** — ex.: RECV3, ISAE4), é injetada uma entrada sintética a partir do `dec` com `unified_rank: null`, preservando `zone`.
-
-**Ordenação:** `unified_rank` desc. Tickers com `unified_rank == null` vão para o final.
-
-**Paginação:** páginas de 5 tickers (`_SECTOR_RANK_PAGE_SIZE`). Ao abrir o modal, a página inicial é a que contém o ticker atual (`Math.floor(idx / PAGE_SIZE)`). Navegação via botões `←` / `→` em `_sectorRankNav(delta)`, que atualiza apenas `#sectorRankBox.innerHTML` via `_sectorRankBodyHTML()`.
-
-**Exibição por linha:**
-
-| Elemento | Fonte | Cor |
-|----------|-------|-----|
-| `#N - TICKER` | índice no array ordenado + 1 | cor do rank (`--green-s` ≥70, `--yellow` ≥45, `--red` <45) |
-| `(sinal)` | `zoneShort[p.zone]` — `forte`/`compra`/`aguardar`/`acima`/`s/preço` | cor da zona (`zoneColors`) |
-| BRank | `p.unified_rank.toFixed(0)` ou `—` | cor do rank |
-| Label `fora` (itálico cinza) | quando `unified_rank == null` | `--muted` |
-
-**Ticker atual (destaque):** fundo laranja `rgba(245,158,24,.28)` + borda `rgba(245,158,24,.7)` + `font-weight:700`. As cores do texto (rank, BRank, sinal) **permanecem as naturais** — o destaque é apenas estrutural, não sobrescreve semântica (ex.: um ROMI3 com BRank 35 continua vermelho mesmo sendo o corrente).
-
-**Clique em peer:** chama `openDetail(ticker)` — reabre o modal para o ticker clicado, substituindo todo o conteúdo.
-
-**Header do card:** `Ranking no setor · <pos>/<total> por BRank`. Quando `pos` é `null` (ticker sem `unified_rank`), mostra `—/<total>`.
+Renderizado por `_renderSectorRanking(dec)`, `_sortSectorPeers()` e `_sectorRankBodyHTML()` em `index.html`. Possui chaveamento rápido **`Momento | BRank`** no cabeçalho:
+- **`Momento` (padrão):** usa exatamente a mesma cascata do Screening (`entry_priority ASC` → quadrante → `BRank DESC` → `Dist. Mín. ASC`), destacando quem no setor está na melhor janela operacional hoje.
+- **`BRank`:** ordena pela qualidade estrutural (`unified_rank DESC`), independente do preço atual.
+- **Sinais por linha:** exibe os novos sinais `Valor × Momento` (`🎯 gatilho`, `🧲 acumular`, `📈 tend.`, `◉ aguardar`, `🔪 faca`, `⛔ veto`, `💸 acima`).
 
 ---
 
