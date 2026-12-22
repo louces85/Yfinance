@@ -57,19 +57,21 @@ Cada item mostra: label / valor / variação % do dia (verde se positiva, vermel
 | `Acum. 30d` | `accumulation_30d_days` | Dias de acumulação último mês |
 | `Sinal` | `zone` | Badge colorido: COMPRA_FORTE / COMPRA / MONITORAR / CARO |
 
-**Filtros disponíveis:**
+**Filtros disponíveis (Barra Superior `#screeningSummary` — Confluência Valor × Momento):**
 
-| Filtro | Ação |
-|--------|-----|
-| Por zona | FORTE / COMPRA / AGUARDAR / ACIMA (clique nos cards) |
-| Ocultar CARO | Toggle padrão ativo |
-| 🥇 Gold Only | Apenas medalha ouro |
-| 🥈 Silver Only | Apenas abaixo VPA + alvo |
-| 🥉 Bronze Only | Apenas abaixo do alvo (acima VPA) |
-| ★ Buffett | Apenas com Selo Buffett |
-| BEST | Apenas setores Barsi |
-
-**Barra de resumo:** 10 cards clicáveis (total, zonas, medalhas, BEST).
+| Card | Filtro | Significado |
+|------|--------|-------------|
+| `Ativos` | `ALL` | Total do universo ativo (respeita `1 Classe: ON/OFF` e `💸 Acima`) |
+| `🎯 Gatilho` | `Q3_GATILHO_IDEAL` | Barata + virada técnica confirmada (`Setup A/B` ou `MA20` subindo c/ `MACD > 0`) |
+| `🧲 Acumular` | `Q2_ACUMULACAO` + `Q4_TENDENCIA` | Desconto relevante + absorção institucional (`IAS >= 55`) ou tendência de alta |
+| `◉ Aguardar` | `NEUTRO_AGUARDAR` | Zona intermediária aguardando maior desconto ou gatilho técnico |
+| `🔪 Faca Caindo` | `Q1_FACA_CAINDO` | Barata, mas em tendência de `BAIXA` abaixo da `MA20` sem absorção `IAS` |
+| `⛔ Veto Ano` | `VETO_FUNDAMENTAL` | Queda severa de lucro ou reversão p/ prejuízo no ano corrente |
+| `💸 Acima` | `CARO` | Toggle padrão oculto: caras tanto no Bazin quanto no Preço Justo (preserva resgatadas pelo Valor Intrínseco) |
+| `🥇` / `🥈` / `🥉` | Medalhas Barsi | Ouro, Prata e Bronze sobre VPA e Alvo Bazin Sustentável |
+| `★` | Selo Buffett | Moat `FORTE` + geração de caixa/ROE sustentável por arquétipo |
+| `BEST` | Setores Barsi | Bancos · Elétricas · Saneamento · Seguros · Transmissão |
+| `1 Classe` | `ON / OFF` | Deduplicação `ON/PN/UNT` pela regra Barsi (nunca oculta Carteira/Favoritos/Radar) |
 
 **Sort:** clique nos headers (`data-col` attribute) → toggle asc/desc. Default: `p_now_p_min ASC`.
 

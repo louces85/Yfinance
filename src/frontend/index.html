@@ -1208,12 +1208,14 @@ td:first-child  { color: var(--muted); font-size: 12px; }
 
   <!-- Toolbar: filtros + ordenação + toggle -->
   <div class="fav-toolbar" id="favoritosToolbar" style="display:none">
-    <!-- Filtros zona -->
-    <button class="fav-filter-btn active" data-fav-zona="todos"     onclick="_favSetZona('todos')">Todos</button>
-    <button class="fav-filter-btn"        data-fav-zona="COMPRA_FORTE" onclick="_favSetZona('COMPRA_FORTE')">FORTE</button>
-    <button class="fav-filter-btn"        data-fav-zona="COMPRA"    onclick="_favSetZona('COMPRA')">COMPRA</button>
-    <button class="fav-filter-btn"        data-fav-zona="MONITORAR" onclick="_favSetZona('MONITORAR')">AGUARDAR</button>
-    <button class="fav-filter-btn"        data-fav-zona="CARO"      onclick="_favSetZona('CARO')">CARO</button>
+    <!-- Filtros sinal (Valor × Momento) -->
+    <button class="fav-filter-btn active" data-fav-zona="todos"            onclick="_favSetZona('todos')">Todos</button>
+    <button class="fav-filter-btn"        data-fav-zona="Q3_GATILHO_IDEAL" onclick="_favSetZona('Q3_GATILHO_IDEAL')">🎯 Gatilho</button>
+    <button class="fav-filter-btn"        data-fav-zona="ACUMULAR"         onclick="_favSetZona('ACUMULAR')">🧲 Acumular</button>
+    <button class="fav-filter-btn"        data-fav-zona="NEUTRO_AGUARDAR"  onclick="_favSetZona('NEUTRO_AGUARDAR')">◉ Aguardar</button>
+    <button class="fav-filter-btn"        data-fav-zona="Q1_FACA_CAINDO"   onclick="_favSetZona('Q1_FACA_CAINDO')">🔪 Faca</button>
+    <button class="fav-filter-btn"        data-fav-zona="VETO_FUNDAMENTAL" onclick="_favSetZona('VETO_FUNDAMENTAL')">⛔ Veto</button>
+    <button class="fav-filter-btn"        data-fav-zona="CARO"             onclick="_favSetZona('CARO')">💸 Acima</button>
     <div style="width:1px;height:16px;background:var(--border);margin:0 2px"></div>
     <!-- Filtros qualidade -->
     <button class="fav-filter-btn" data-fav-qual="piotroski" onclick="_favToggleQual('piotroski')" title="Piotroski F-Score ≥ 7">F≥7</button>
@@ -1596,23 +1598,37 @@ document.querySelectorAll('thead th').forEach(th => {
   });
 });
 
+function _getScreeningBaseData() {
+  if (!dedupClassesOnly) return [...allData];
+  return allData.filter(s =>
+    s.is_canonical_class !== false
+    || _portfolioTickers.has(s.ticker)
+    || isFavorito(s.ticker)
+    || isInRadar(s.ticker)
+  );
+}
+
+function _effectiveQuadrant(s) {
+  if (s && s.quadrant) return s.quadrant;
+  if (!s) return 'NEUTRO_AGUARDAR';
+  if (s.zone === 'CARO') return 'CARO';
+  return 'NEUTRO_AGUARDAR';
+}
+
+function _matchesQuadFilter(s, qf) {
+  if (!qf || qf === 'ALL') return true;
+  const q = _effectiveQuadrant(s);
+  if (qf === 'ACUMULAR') return q === 'Q2_ACUMULACAO' || q === 'Q4_TENDENCIA';
+  return q === qf;
+}
+
 // ─── Render table ─────────────────────────────────────────────────
 function renderTable() {
-  let data = [...allData];
+  let data = _getScreeningBaseData();
 
-  // Deduplicação ON/PN/UNT (preserva sempre Carteira ∪ Favoritos ∪ Radar)
-  if (dedupClassesOnly) {
-    data = data.filter(s =>
-      s.is_canonical_class !== false
-      || _portfolioTickers.has(s.ticker)
-      || isFavorito(s.ticker)
-      || isInRadar(s.ticker)
-    );
-  }
-
-  // Filter
-  if (hideAcima && zoneFilter !== 'CARO') data = data.filter(s => s.zone !== 'CARO');
-  if (zoneFilter !== 'ALL') data = data.filter(s => s.zone === zoneFilter);
+  // Filter por Quadrante Valor × Momento (não esconde mais ativos descontados no VI com DY < 5%!)
+  if (hideAcima && zoneFilter !== 'CARO') data = data.filter(s => _effectiveQuadrant(s) !== 'CARO');
+  if (zoneFilter !== 'ALL') data = data.filter(s => _matchesQuadFilter(s, zoneFilter));
   if (bestOnly)     data = data.filter(s => s.is_best);
   if (vpaOnly)      data = data.filter(s => s.is_below_vpa_target && !s.is_gold);
   if (goldOnly)     data = data.filter(s => s.is_gold);
@@ -1779,43 +1795,65 @@ function buildGaugeSVG(pct) {
   </svg>`;
 }
 
-// ─── Screening summary ────────────────────────────────────────────
+// ─── Screening summary (Valor × Momento + Medalhas + ★ + BEST + 1 Classe) ───
 function renderScreeningSummary() {
-  const total    = allData.length;
-  const forte    = allData.filter(s => s.zone === 'COMPRA_FORTE').length;
-  const compra   = allData.filter(s => s.zone === 'COMPRA').length;
-  const monitorar = allData.filter(s => s.zone === 'MONITORAR').length;
-  const acima    = allData.filter(s => s.zone === 'CARO').length;
-  const silver   = allData.filter(s => s.is_below_vpa_target && !s.is_gold).length;
-  const gold     = allData.filter(s => s.is_gold).length;
-  const bronze   = allData.filter(s => s.is_bronze).length;
-  const buffett  = allData.filter(s => s.is_buffett_seal).length;
+  const base     = _getScreeningBaseData();
+  const total    = base.length;
+  const gatilho  = base.filter(s => _effectiveQuadrant(s) === 'Q3_GATILHO_IDEAL').length;
+  const q2Count  = base.filter(s => _effectiveQuadrant(s) === 'Q2_ACUMULACAO').length;
+  const q4Count  = base.filter(s => _effectiveQuadrant(s) === 'Q4_TENDENCIA').length;
+  const acumular = q2Count + q4Count;
+  const aguardar = base.filter(s => _effectiveQuadrant(s) === 'NEUTRO_AGUARDAR').length;
+  const faca     = base.filter(s => _effectiveQuadrant(s) === 'Q1_FACA_CAINDO').length;
+  const veto     = base.filter(s => _effectiveQuadrant(s) === 'VETO_FUNDAMENTAL').length;
+  const acima    = base.filter(s => _effectiveQuadrant(s) === 'CARO').length;
 
-  const bestCount = allData.filter(s => s.is_best).length;
+  const visibleBase = hideAcima ? base.filter(s => _effectiveQuadrant(s) !== 'CARO') : base;
+  const gold      = visibleBase.filter(s => s.is_gold).length;
+  const silver    = visibleBase.filter(s => s.is_below_vpa_target && !s.is_gold).length;
+  const bronze    = visibleBase.filter(s => s.is_bronze).length;
+  const buffett   = visibleBase.filter(s => s.is_buffett_seal).length;
+  const bestCount = visibleBase.filter(s => s.is_best).length;
+
   const cards = [
-    { label: 'Ativos',       value: total,     color: 'var(--text)',    zone: 'ALL',          vpa: false, gold: false, bronze: false },
-    { label: 'Compra Forte', value: forte,     color: 'var(--green-s)', zone: 'COMPRA_FORTE', vpa: false, gold: false, bronze: false },
-    { label: 'Compra',       value: compra,    color: 'var(--green)',   zone: 'COMPRA',       vpa: false, gold: false, bronze: false },
-    { label: 'Aguardar',     value: monitorar, color: 'var(--yellow)',  zone: 'MONITORAR',    vpa: false, gold: false, bronze: false },
-    { label: hideAcima ? '💸 Acima' : '▲ Acima', value: acima, color: hideAcima ? 'var(--border)' : 'var(--red)', zone: 'CARO', vpa: false, gold: false, bronze: false, acima: true, title: hideAcima ? 'Clique para ver ações acima do alvo' : 'Clique para ocultar ações ACIMA' },
-    { label: '🥇', value: gold,    color: '#d4a017',        zone: null, vpa: false, gold: true,  bronze: false, title: 'Ouro Barsi: Valor atual abaixo VPA e do Alvo Bazin e com dividendos crescente.\nPreço baixo, dividendo sustentável e em crescimento — conjunto mais favorável.' },
-    { label: '🥈', value: silver,  color: '#a0a0a0',        zone: null, vpa: true,  gold: false, bronze: false, title: 'Prata: Valor abaixo do VPA e do Alvo Bazin 6%.\nMargem de segurança dupla: desconto patrimonial e preço dentro da zona de compra por dividendos.' },
-    { label: '🥉', value: bronze,  color: '#cd7f32',        zone: null, vpa: false, gold: false, bronze: true,   buffett: false, title: 'Bronze: Abaixo do Alvo Bazin 6%, porém acima do VPA.\nAtrativo por dividendos, sem desconto sobre o valor patrimonial.' },
-    { label: '<span style="color:#f5c518">★</span>',  value: buffett, color: '#f5c518',        zone: null, vpa: false, gold: false, bronze: false,  buffett: true,  title: 'Selo Buffett: Moat FORTE com FCF positivo e Owner Earnings positivo.\nEmpresas com vantagem competitiva durável e geração de caixa de alta qualidade.' },
-    { label: 'BEST', value: bestCount, color: '#58a6ff', zone: null, vpa: false, gold: false, bronze: false, buffett: false, best: true, title: 'Barsi BEST: Bancos · Elétricas · Seguradoras · Transmissão de Energia.\nFiltro dos setores considerados essenciais por Luís Barsi Filho.\nRespeita o filtro ACIMA ativo.' },
-    { label: '1 Classe', value: dedupClassesOnly ? 'ON' : 'OFF', color: dedupClassesOnly ? '#2dd4bf' : 'var(--muted)', zone: null, vpa: false, gold: false, bronze: false, buffett: false, best: false, dedup: true, title: 'Agrupar classes ON/PN/UNT do mesmo emissor pela regra Barsi (maior DY sustentável entre classes líquidas ≥ R$ 1M/dia).\nNunca oculta ações presentes na sua Carteira, Favoritos ou Radar!' },
+    { label: 'Ativos', value: total, color: 'var(--text)', zone: 'ALL', vpa: false, gold: false, bronze: false,
+      title: `Total de empresas avaliadas${dedupClassesOnly ? ' (classes ON/PN/UNT deduplicadas)' : ' (todas as classes)'}.\nClique para mostrar todos os sinais (exceto Acima se oculto).` },
+    { label: '🎯 Gatilho', value: gatilho, color: 'var(--green-s)', zone: 'Q3_GATILHO_IDEAL', vpa: false, gold: false, bronze: false,
+      title: 'Q3 Gatilho Ideal (Prioridade 1):\nAtivo descontado (Preço Justo ou Bazin) + ignição técnica confirmada (Setup A/B ou reconquista da MA20 subindo com MACD > 0).\nMelhor janela operacional para montar/aumentar posição (Lote 2).' },
+    { label: '🧲 Acumular', value: acumular, color: '#2dd4bf', zone: 'ACUMULAR', vpa: false, gold: false, bronze: false,
+      title: `Q2 Acumulação Institucional (${q2Count}) + Q4 Tendência (${q4Count}):\nDesconto relevante com absorção institucional (IAS ≥ 55), divergência altista ou tendência estabilizada/alta.\nJanela Barsi para iniciar posição aos poucos (Lote 1 / Lote 3).` },
+    { label: '◉ Aguardar', value: aguardar, color: 'var(--yellow)', zone: 'NEUTRO_AGUARDAR', vpa: false, gold: false, bronze: false,
+      title: 'Neutro / Aguardar:\nMargem de segurança ainda estreita ou lateral sem absorção institucional forte.\nMonitorar até ganhar desconto ou gatilho técnico.' },
+    { label: '🔪 Faca Caindo', value: faca, color: '#f0883e', zone: 'Q1_FACA_CAINDO', vpa: false, gold: false, bronze: false,
+      title: 'Q1 Faca Caindo:\nBarata nos múltiplos/dividendos, MAS em tendência de BAIXA abaixo da MA20 sem setup e sem absorção institucional (IAS < 55).\nEvite antecipar compra antes da estabilização do preço!' },
+    { label: '⛔ Veto Ano', value: veto, color: 'var(--red)', zone: 'VETO_FUNDAMENTAL', vpa: false, gold: false, bronze: false,
+      title: 'Veto Fundamental do Ano Corrente:\nLucro em queda severa (< −25% YoY), reversão para prejuízo ou salto de alavancagem nos trimestres/TTM atuais.\nExige conferência dos resultados trimestrais no Modal antes de aportar.' },
+    { label: hideAcima ? '💸 Acima' : '▲ Acima', value: acima, color: hideAcima ? 'var(--border)' : 'var(--red)', zone: 'CARO', vpa: false, gold: false, bronze: false, acima: true,
+      title: hideAcima ? 'Caras tanto pelo Bazin quanto pelo Preço Justo (ocultas por padrão).\nClique para exibir.' : 'Clique para voltar a ocultar ativos Acima do Preço Justo e do Bazin.' },
+    { label: '🥇', value: gold, color: '#d4a017', zone: null, vpa: false, gold: true, bronze: false,
+      title: 'Ouro Barsi: Abaixo do VPA + abaixo do Alvo Bazin 6% Sustentável + dividendos crescentes.' },
+    { label: '🥈', value: silver, color: '#a0a0a0', zone: null, vpa: true, gold: false, bronze: false,
+      title: 'Prata: Abaixo do VPA e do Alvo Bazin 6% Sustentável.' },
+    { label: '🥉', value: bronze, color: '#cd7f32', zone: null, vpa: false, gold: false, bronze: true, buffett: false,
+      title: 'Bronze: Abaixo do Alvo Bazin 6% Sustentável, porém acima do VPA.' },
+    { label: '<span style="color:#f5c518">★</span>', value: buffett, color: '#f5c518', zone: null, vpa: false, gold: false, bronze: false, buffett: true,
+      title: 'Selo Buffett: Moat FORTE (≥ 7) + geração de caixa/ROE sustentável aprovada pelo arquétipo.' },
+    { label: 'BEST', value: bestCount, color: '#58a6ff', zone: null, vpa: false, gold: false, bronze: false, buffett: false, best: true,
+      title: 'Barsi BEST: Bancos · Elétricas · Saneamento · Seguros · Transmissão.\nRespeita o filtro Acima ativo.' },
+    { label: '1 Classe', value: dedupClassesOnly ? 'ON' : 'OFF', color: dedupClassesOnly ? '#2dd4bf' : 'var(--muted)', zone: null, vpa: false, gold: false, bronze: false, buffett: false, best: false, dedup: true,
+      title: 'Agrupar classes ON/PN/UNT do mesmo emissor pela regra Barsi (maior DY sustentável entre classes líquidas ≥ R$ 1M/dia).\nNunca oculta ações presentes na sua Carteira, Favoritos ou Radar!' },
   ];
 
   document.getElementById('screeningSummary').innerHTML =
-    `<div style="display:flex;gap:10px;padding:12px 12px 8px;flex-wrap:wrap;align-items:stretch">
-      ${cards.map((c, i) => {
+    `<div style="display:flex;gap:8px;padding:12px 12px 8px;flex-wrap:wrap;align-items:stretch">
+      ${cards.map((c) => {
         const isActive = c.dedup ? dedupClassesOnly : c.acima ? !hideAcima : c.best ? bestOnly : c.gold ? goldOnly : c.bronze ? bronzeOnly : c.vpa ? vpaOnly : c.buffett ? buffettOnly : (!vpaOnly && !goldOnly && !bronzeOnly && !buffettOnly && !bestOnly && zoneFilter === c.zone);
         const activeStyle = isActive ? `outline:2px solid ${c.color};outline-offset:2px;` : '';
-        const opacityStyle = c.acima && hideAcima ? 'opacity:0.4;' : '';
+        const opacityStyle = c.acima && hideAcima ? 'opacity:0.45;' : '';
         return `<div class="price-card summary-card" data-zone="${c.zone || ''}" data-vpa="${c.vpa}" data-gold="${c.gold}" data-bronze="${c.bronze}" data-buffett="${c.buffett || false}" data-acima="${c.acima || false}" data-best="${c.best || false}" data-dedup="${c.dedup || false}"
                   ${c.title ? `data-tip="${c.title}"` : ''}
-                  style="cursor:pointer;transition:all .15s;${opacityStyle}${activeStyle}">
-          <div class="pc-label">${c.label}</div>
+                  style="cursor:pointer;transition:all .15s;padding:8px 10px;min-width:66px;${opacityStyle}${activeStyle}">
+          <div class="pc-label" style="white-space:nowrap">${c.label}</div>
           <div class="pc-value" style="color:${c.color}">${c.value}</div>
         </div>`;
       }).join('')}
@@ -1836,6 +1874,9 @@ function renderScreeningSummary() {
         renderScreeningSummary();
         renderTable();
         return;
+      }
+      if (!isAcima && !hideAcima && zoneFilter === 'CARO') {
+        hideAcima = true;
       }
       if (isAcima) {
         if (hideAcima) {
@@ -1886,7 +1927,7 @@ function renderScreeningSummary() {
         bestOnly    = false;
         zoneFilter  = 'ALL';
       } else {
-        zoneFilter  = zone || 'ALL';
+        zoneFilter  = (zoneFilter === zone && zone !== 'ALL') ? 'ALL' : (zone || 'ALL');
         vpaOnly     = false;
         goldOnly    = false;
         bronzeOnly  = false;
@@ -4191,11 +4232,13 @@ function _updateFavBtnCounts(allList) {
   const c = n => n > 0 ? ` <span style="font-size:10px;opacity:.65;font-weight:400">${n}</span>` : '';
 
   const zona = {
-    todos:        valid.length,
-    COMPRA_FORTE: valid.filter(x => x.s.zone === 'COMPRA_FORTE').length,
-    COMPRA:       valid.filter(x => x.s.zone === 'COMPRA').length,
-    MONITORAR:    valid.filter(x => x.s.zone === 'MONITORAR').length,
-    CARO:         valid.filter(x => x.s.zone === 'CARO').length,
+    todos:            valid.length,
+    Q3_GATILHO_IDEAL: valid.filter(x => _effectiveQuadrant(x.s) === 'Q3_GATILHO_IDEAL').length,
+    ACUMULAR:         valid.filter(x => _matchesQuadFilter(x.s, 'ACUMULAR')).length,
+    NEUTRO_AGUARDAR:  valid.filter(x => _effectiveQuadrant(x.s) === 'NEUTRO_AGUARDAR').length,
+    Q1_FACA_CAINDO:   valid.filter(x => _effectiveQuadrant(x.s) === 'Q1_FACA_CAINDO').length,
+    VETO_FUNDAMENTAL: valid.filter(x => _effectiveQuadrant(x.s) === 'VETO_FUNDAMENTAL').length,
+    CARO:             valid.filter(x => _effectiveQuadrant(x.s) === 'CARO').length,
   };
   const qual = {
     piotroski: valid.filter(x => (x.s.piotroski_score||0) >= 7).length,
@@ -4207,8 +4250,15 @@ function _updateFavBtnCounts(allList) {
     barsi_dy:  valid.filter(x => (x.s.dy_real||0) >= 6).length,
   };
 
-  [['todos','Todos'], ['COMPRA_FORTE','FORTE'], ['COMPRA','COMPRA'], ['MONITORAR','AGUARDAR'], ['CARO','CARO']]
-    .forEach(([z, label]) => {
+  [
+    ['todos', 'Todos'],
+    ['Q3_GATILHO_IDEAL', '🎯 Gatilho'],
+    ['ACUMULAR', '🧲 Acumular'],
+    ['NEUTRO_AGUARDAR', '◉ Aguardar'],
+    ['Q1_FACA_CAINDO', '🔪 Faca'],
+    ['VETO_FUNDAMENTAL', '⛔ Veto'],
+    ['CARO', '💸 Acima'],
+  ].forEach(([z, label]) => {
       const btn = document.querySelector(`[data-fav-zona="${z}"]`);
       if (btn) btn.innerHTML = label + c(zona[z]);
     });
@@ -4235,7 +4285,7 @@ function _buildBarsiPanel(list) {
   const barsiDy = list.filter(x => x.s && (x.s.dy_real||0) >= 6);
   const rows = barsiDy.map(({ticker, s}) => {
     const cotas = _barsiCotas[ticker] || 0;
-    const divAno = s.avg_dividends_5y || 0;
+    const divAno = (s.dividend_sustainable ?? s.avg_dividends_5y) || 0;
     const rendaMensal = cotas > 0 && divAno > 0 ? (cotas * divAno / 12).toFixed(2) : '—';
     return `<tr>
       <td style="padding:3px 6px;font-size:11px;font-weight:700">${ticker}</td>
@@ -4250,8 +4300,9 @@ function _buildBarsiPanel(list) {
   });
   const total = Object.entries(_barsiCotas).reduce((acc, [t, q]) => {
     const s = (list.find(x => x.ticker === t)||{}).s;
-    if (!s || !s.avg_dividends_5y) return acc;
-    return acc + q * s.avg_dividends_5y / 12;
+    const divA = s ? (s.dividend_sustainable ?? s.avg_dividends_5y) : null;
+    if (!divA) return acc;
+    return acc + q * divA / 12;
   }, 0);
   return `
     <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px;font-size:11px">
@@ -4282,14 +4333,16 @@ function _renderBarsiRenda() {
     const el = document.getElementById(`barsiRenda_${t}`);
     if (!el) return;
     const s = (list.find(x => x.ticker === t)||{}).s;
-    if (!s || !s.avg_dividends_5y) { el.textContent = '—'; return; }
-    el.textContent = 'R$ ' + (q * s.avg_dividends_5y / 12).toFixed(2);
+    const divA = s ? (s.dividend_sustainable ?? s.avg_dividends_5y) : null;
+    if (!divA) { el.textContent = '—'; return; }
+    el.textContent = 'R$ ' + (q * divA / 12).toFixed(2);
   });
   // Total
   const total = Object.entries(_barsiCotas).reduce((acc, [t, q]) => {
     const s = (list.find(x => x.ticker === t)||{}).s;
-    if (!s || !s.avg_dividends_5y) return acc;
-    return acc + q * s.avg_dividends_5y / 12;
+    const divA = s ? (s.dividend_sustainable ?? s.avg_dividends_5y) : null;
+    if (!divA) return acc;
+    return acc + q * divA / 12;
   }, 0);
   const el = document.getElementById('barsiTotalRenda');
   if (el) el.textContent = 'R$ ' + total.toFixed(2);
@@ -4316,8 +4369,8 @@ function renderFavoritos() {
   // Monta lista com dados
   let list = favs.map(ticker => ({ ticker, s: allData.find(d => d.ticker === ticker) || null }));
 
-  // Filtro zona
-  if (_favZona !== 'todos') list = list.filter(x => x.s && x.s.zone === _favZona);
+  // Filtro sinal (Valor × Momento)
+  if (_favZona !== 'todos') list = list.filter(x => x.s && _matchesQuadFilter(x.s, _favZona));
 
   // Filtros qualidade
   if (_favQuals.has('piotroski')) list = list.filter(x => x.s && (x.s.piotroski_score||0) >= 7);
