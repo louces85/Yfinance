@@ -23,6 +23,8 @@ from services.decision_service import (
     _calc_zone,
     _safe_float,
     build_unified_rank_input,
+    classify_entry_quadrant,
+    compute_archetype_medians,
 )
 
 
@@ -171,6 +173,11 @@ def load() -> dict:
     # ── Pré-carregar dados do disco uma única vez ──────────────────
     all_valuations = repo.get_all_valuations()   # evita 25+ leituras de valuations.json
     all_prices     = repo.get_all_prices()        # evita N leituras de stock_prices.json
+    swing_map      = {
+        str(s.get("ticker") or "").upper(): s
+        for s in (repo.load_swing_data() or [])
+        if isinstance(s, dict) and s.get("ticker")
+    }
 
     # Lookup de unified_rank pré-calculado (paridade exata com a tabela de screening)
     try:
@@ -229,6 +236,10 @@ def load() -> dict:
     # ── Preços finais — do cache em memória (zero I/O adicional) ──
     prices_cache = {t: (all_prices.get(t) or {}).get("price_now") for t in tickers_needed}
     price_unavailable = {t for t in tickers_needed if (all_prices.get(t) or {}).get("fetch_failed")}
+    arq_medians = compute_archetype_medians(
+        all_valuations,
+        prices_map={t: p for t, p in prices_cache.items() if p and p > 0},
+    )
 
     # ── Proventos do ano por ação (mini-coluna da Carteira → Ações) ──
     # Mesmo cache do gráfico do modal; None quando o yfinance falha para o ticker
@@ -250,13 +261,26 @@ def load() -> dict:
         retorno_rs  = valor_atual - total_inv
         retorno_pct = ((retorno_rs / total_inv) * 100) if total_inv else None
 
+        sw_entry = swing_map.get(ticker.upper())
+
         if val is not None:
             avg_div    = val.get("avg_dividends_5y")
             div_sust   = val.get("dividend_sustainable")
             div_ref_pm = div_sust if div_sust is not None else avg_div
             dy_on_cost = ((div_ref_pm / preco_medio) * 100) if (div_ref_pm and preco_medio) else None
-            live_val   = valuation_calculator.refresh_live_valuation_metrics(val, preco_atual)
+            live_val   = valuation_calculator.refresh_live_valuation_metrics(
+                val, preco_atual, archetype_medians=arq_medians
+            )
             live       = _refresh_price_derived(val, preco_atual)
+            curr_yr    = live_val.get("current_year") or {}
+            quad_in    = {
+                "current_year_status": curr_yr.get("status"),
+                "zone":                live["zone"],
+                "margin_of_safety":    (live_val.get("dcf") or {}).get("margin_of_safety"),
+                "convergence_score":   (live_val.get("convergence") or {}).get("score"),
+                "price_now":           preco_atual,
+            }
+            quadrant, entry_priority = classify_entry_quadrant(quad_in, swing_entry=sw_entry)
             position = {
                 "ticker":               ticker,
                 "archetype":            live_val.get("archetype"),
@@ -269,6 +293,16 @@ def load() -> dict:
                 "retorno_pct":          round(retorno_pct, 2)   if retorno_pct  is not None else None,
                 "dy_on_cost":           round(dy_on_cost, 2)    if dy_on_cost   is not None else None,
                 "zone":                 live["zone"],
+                "quadrant":             quadrant,
+                "entry_priority":       entry_priority,
+                "ias_score":            (sw_entry or {}).get("ias_score"),
+                "swing_trend":          (sw_entry or {}).get("trend"),
+                "swing_setup":          (sw_entry or {}).get("setup_type") if (sw_entry or {}).get("is_setup") else None,
+                "swing_grade":          (sw_entry or {}).get("grade") if (sw_entry or {}).get("is_setup") else None,
+                "veto_ano_corrente":    bool(live_val.get("veto_ano_corrente")),
+                "current_year_status":  curr_yr.get("status"),
+                "current_year_label":   curr_yr.get("period_label"),
+                "current_year_yoy_pct": curr_yr.get("lucro_ytd_yoy_pct"),
                 "rank":                 live_val.get("rank"),
                 "rank_max":             live_val.get("rank_max"),
                 "weighted_score":       (live_val.get("weighted_score") or {}).get("score"),
@@ -292,7 +326,9 @@ def load() -> dict:
             # Ação conhecida que falhou nos filtros obrigatórios
             forced_raw = valuation_calculator.calculate(ticker, force=True)
             forced_val = (
-                valuation_calculator.refresh_live_valuation_metrics(forced_raw, preco_atual)
+                valuation_calculator.refresh_live_valuation_metrics(
+                    forced_raw, preco_atual, archetype_medians=arq_medians
+                )
                 if forced_raw is not None
                 else None
             )
@@ -305,11 +341,22 @@ def load() -> dict:
                 dy_on_cost_f = None
             live_f = _refresh_price_derived(forced_val or {}, preco_atual)
             forced_unified_rank = None
+            forced_quadrant = None
+            forced_priority = None
+            curr_yr_f = (forced_val.get("current_year") or {}) if forced_val else {}
             if forced_val:
                 hist_entry = repo.get_history(ticker) or {}
                 rank_input = build_unified_rank_input(forced_val, history=hist_entry)
                 rank_input["dy_real"] = live_f["dy_real"]
                 forced_unified_rank = _calc_unified_rank(rank_input)
+                quad_in_f = {
+                    "current_year_status": curr_yr_f.get("status"),
+                    "zone":                live_f["zone"],
+                    "margin_of_safety":    (forced_val.get("dcf") or {}).get("margin_of_safety"),
+                    "convergence_score":   (forced_val.get("convergence") or {}).get("score"),
+                    "price_now":           preco_atual,
+                }
+                forced_quadrant, forced_priority = classify_entry_quadrant(quad_in_f, swing_entry=sw_entry)
             position = {
                 "ticker":               ticker,
                 "archetype":            forced_val.get("archetype")                                if forced_val else None,
@@ -322,6 +369,16 @@ def load() -> dict:
                 "retorno_pct":          round(retorno_pct, 2)   if retorno_pct  is not None else None,
                 "dy_on_cost":           dy_on_cost_f,
                 "zone":                 live_f["zone"]                                             if forced_val else None,
+                "quadrant":             forced_quadrant,
+                "entry_priority":       forced_priority,
+                "ias_score":            (sw_entry or {}).get("ias_score"),
+                "swing_trend":          (sw_entry or {}).get("trend"),
+                "swing_setup":          (sw_entry or {}).get("setup_type") if (sw_entry or {}).get("is_setup") else None,
+                "swing_grade":          (sw_entry or {}).get("grade") if (sw_entry or {}).get("is_setup") else None,
+                "veto_ano_corrente":    bool(forced_val.get("veto_ano_corrente"))                  if forced_val else False,
+                "current_year_status":  curr_yr_f.get("status"),
+                "current_year_label":   curr_yr_f.get("period_label"),
+                "current_year_yoy_pct": curr_yr_f.get("lucro_ytd_yoy_pct"),
                 "rank":                 forced_val.get("rank")                                     if forced_val else None,
                 "rank_max":             forced_val.get("rank_max")                                 if forced_val else None,
                 "weighted_score":       (forced_val.get("weighted_score") or {}).get("score")      if forced_val else None,

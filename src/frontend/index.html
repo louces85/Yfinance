@@ -210,11 +210,16 @@ td:first-child  { color: var(--muted); font-size: 12px; }
   font-weight: 700;
   letter-spacing: .3px;
 }
-.badge-COMPRA_FORTE { background: rgba(57,211,83,.15);  color: var(--green-s); border: 1px solid var(--green-s); }
-.badge-COMPRA       { background: rgba(63,185,80,.12);  color: var(--green);   border: 1px solid var(--green); }
-.badge-MONITORAR    { background: rgba(210,153,34,.12); color: var(--yellow);  border: 1px solid var(--yellow); }
-.badge-CARO         { background: rgba(248,81,73,.10);  color: var(--red);     border: 1px solid var(--red); }
-.badge-SEM_PRECO    { background: rgba(139,148,158,.1); color: var(--muted);   border: 1px solid var(--border); }
+.badge-COMPRA_FORTE     { background: rgba(57,211,83,.15);   color: var(--green-s); border: 1px solid var(--green-s); }
+.badge-COMPRA           { background: rgba(63,185,80,.12);   color: var(--green);   border: 1px solid var(--green); }
+.badge-MONITORAR        { background: rgba(210,153,34,.12);  color: var(--yellow);  border: 1px solid var(--yellow); }
+.badge-CARO             { background: rgba(248,81,73,.10);   color: var(--red);     border: 1px solid var(--red); }
+.badge-SEM_PRECO        { background: rgba(139,148,158,.1);  color: var(--muted);   border: 1px solid var(--border); }
+.badge-Q3_GATILHO_IDEAL { background: rgba(57,211,83,.18);   color: var(--green-s); border: 1px solid var(--green-s); }
+.badge-Q2_ACUMULACAO    { background: rgba(45,212,191,.15);  color: #2dd4bf;        border: 1px solid #2dd4bf; }
+.badge-Q4_TENDENCIA     { background: rgba(88,166,255,.15);  color: var(--blue);    border: 1px solid var(--blue); }
+.badge-Q1_FACA_CAINDO   { background: rgba(240,136,62,.15);  color: #f0883e;        border: 1px solid #f0883e; }
+.badge-VETO_FUNDAMENTAL { background: rgba(248,81,73,.14);   color: var(--red);     border: 1px solid var(--red); }
 
 /* ─── pNow/pMin bar ────────────────────────────────────────────── */
 .ratio-cell { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
@@ -1479,11 +1484,21 @@ let sortCol     = 'entry_priority';
 let sortDir     = 'asc';
 let dedupClassesOnly = true;
 
-// Ordem customizada da coluna Sinal
+// Ordem customizada da coluna Sinal (Quadrantes Valor × Momento + Zonas)
 const ZONE_RANK = { COMPRA_FORTE: 1, COMPRA: 2, MONITORAR: 3, CARO: 4 };
+const QUAD_RANK = {
+  Q3_GATILHO_IDEAL: 1,
+  Q2_ACUMULACAO:    2,
+  Q4_TENDENCIA:     3,
+  NEUTRO_AGUARDAR:  4,
+  Q1_FACA_CAINDO:   5,
+  VETO_FUNDAMENTAL: 6,
+  CARO:             7,
+};
 function _zoneRank(item) {
-  if (item && item.recommendation === 'FORA_CRITERIOS') return 5;
-  return (item && ZONE_RANK[item.zone]) || 6;
+  if (item && item.recommendation === 'FORA_CRITERIOS') return 9;
+  if (item && item.quadrant && QUAD_RANK[item.quadrant] != null) return QUAD_RANK[item.quadrant];
+  return (item && ZONE_RANK[item.zone]) || 8;
 }
 let zoneFilter  = 'ALL';
 let vpaOnly       = false;
@@ -1682,13 +1697,25 @@ function renderTable() {
       </td>
       <td style="color:${accColor(s.accumulation_score)};font-weight:600">${s.accumulation_score != null ? s.accumulation_score.toFixed(1) : nd()}</td>
       <td style="color:${accRecentColor(s.accumulation_30d_days, s.accumulation_30d_total)};font-weight:600">${s.accumulation_30d_days != null && s.accumulation_30d_total > 0 ? (s.accumulation_30d_days / s.accumulation_30d_total * 100).toFixed(1) : nd()}</td>
-      <td class="col-zone"><span class="badge badge-${s.zone}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${s.ticker}')" title="${quadrantTip(s)}">${quadrantSignalLbl(s)}</span></td>
+      <td class="col-zone"><span class="badge ${quadrantBadgeClass(s)}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${s.ticker}')" title="${quadrantTip(s)}">${quadrantSignalLbl(s)}</span></td>
     </tr>`;
   }).join('');
 }
 
 function zoneLbl(z) {
   return { COMPRA_FORTE:'▲ FORTE', COMPRA:'▲ COMPRA', MONITORAR:'◉ AGUARDAR', CARO:'▲ ACIMA', SEM_PRECO:'— S/PREÇO' }[z] || z;
+}
+
+function quadrantBadgeClass(s) {
+  if (!s) return 'badge-SEM_PRECO';
+  const qSet = {
+    Q3_GATILHO_IDEAL: 'badge-Q3_GATILHO_IDEAL',
+    Q2_ACUMULACAO:    'badge-Q2_ACUMULACAO',
+    Q4_TENDENCIA:     'badge-Q4_TENDENCIA',
+    Q1_FACA_CAINDO:   'badge-Q1_FACA_CAINDO',
+    VETO_FUNDAMENTAL: 'badge-VETO_FUNDAMENTAL',
+  };
+  return qSet[s.quadrant] || ('badge-' + (s.zone || 'SEM_PRECO'));
 }
 
 function quadrantSignalLbl(s) {
@@ -2266,7 +2293,7 @@ function renderElementCard(ticker, dec, val) {
   card.style.borderColor = color;
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:6px">
-      ${!foraC ? `<span class="badge badge-${dec.zone}">${zoneLbl(dec.zone || '')}</span>` : ''}
+      ${!foraC ? `<span class="badge ${quadrantBadgeClass(val.quadrant ? val : dec)}">${quadrantSignalLbl(val.quadrant ? val : dec)}</span>` : ''}
       ${medal     ? `<span style="font-size:18px;line-height:1">${medal}</span>` : ''}
       ${buffettSeal ? `<span style="font-size:18px;line-height:1">${buffettSeal}</span>` : ''}
       <span style="font-size:16px;cursor:pointer;line-height:1;color:${isFavorito(ticker) ? '#f85149' : 'var(--muted)'}" onclick="toggleFavorito('${ticker}');this.style.color=isFavorito('${ticker}')?'#f85149':'var(--muted)'" title="${isFavorito(ticker) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}">♥</span>
@@ -4049,7 +4076,8 @@ function _buildFavCard(s, ticker) {
   const zoneColors = { COMPRA_FORTE:'var(--green-s)', COMPRA:'var(--green)', MONITORAR:'var(--yellow)', CARO:'var(--red)' };
   const zc    = s ? (zoneColors[s.zone] || 'var(--muted)') : 'var(--muted)';
   const price = s && s.price_now != null ? `R$ ${s.price_now.toFixed(2)}` : '—';
-  const zone  = s ? zoneLbl(s.zone || '') : '—';
+  const zone  = s ? quadrantSignalLbl(s) : '—';
+  const zBadgeCls = s ? quadrantBadgeClass(s) : 'badge-SEM_PRECO';
   const score = s && s.weighted_score != null ? s.weighted_score.toFixed(1) + '%' : '—';
   const dy    = s && s.dy_real != null ? s.dy_real.toFixed(1) + '%' : '—';
   const gain  = s && s.gain_pct != null ? (s.gain_pct > 0 ? `+${s.gain_pct.toFixed(0)}%` : `${s.gain_pct.toFixed(0)}%`) : '—';
@@ -4087,7 +4115,7 @@ function _buildFavCard(s, ticker) {
     <span class="fav-card-heart" onclick="event.stopPropagation();toggleFavorito('${ticker}')" title="Remover dos favoritos">♥</span>
     ${icons.length ? `<div class="fav-card-icons">${icons.join('')}</div>` : ''}
     <div class="fav-card-ticker" style="color:${zc}">${ticker}</div>
-    <div class="fav-card-price">${price} <span class="badge badge-${s ? s.zone : ''}" style="font-size:9px;padding:1px 5px;vertical-align:middle">${zone}</span></div>
+    <div class="fav-card-price">${price} <span class="badge ${zBadgeCls}" style="font-size:9px;padding:1px 5px;vertical-align:middle" title="${s ? quadrantTip(s) : ''}">${zone}</span></div>
     <div class="fav-card-meta">
       <span>Score ${score}</span>
       <span title="BRank: Ranking unificado Buffett×Barsi×Bazin (0-100)">BRank ${s && s.unified_rank != null ? s.unified_rank.toFixed(0) : '—'}</span>
@@ -4107,7 +4135,7 @@ function _buildFavTable(list) {
   const rows = list.map(({ticker, s}) => {
     const zc    = s ? (zoneColors[s.zone] || 'var(--muted)') : 'var(--muted)';
     const price = s && s.price_now != null ? `R$ ${s.price_now.toFixed(2)}` : '—';
-    const zone  = s ? zoneLbl(s.zone || '') : '—';
+    const zone  = s ? quadrantSignalLbl(s) : '—';
     const score = s && s.weighted_score != null ? s.weighted_score.toFixed(1) + '%' : '—';
     const dy    = s && s.dy_real != null ? s.dy_real.toFixed(1) + '%' : '—';
     const gain  = s && s.gain_pct != null ? (s.gain_pct > 0 ? `+${s.gain_pct.toFixed(0)}%` : `${s.gain_pct.toFixed(0)}%`) : '—';
@@ -4123,7 +4151,7 @@ function _buildFavTable(list) {
     return `<tr onclick="openDetail('${ticker}', event)" style="cursor:pointer">
       <td><span style="font-weight:700;color:${zc}">${ticker}</span>${badges.length ? ` <span style="font-size:10px">${badges.join('')}</span>` : ''}</td>
       <td>${price}</td>
-      <td><span class="badge badge-${s ? s.zone : ''}" style="font-size:9px;padding:1px 5px">${zone}</span></td>
+      <td><span class="badge ${s ? quadrantBadgeClass(s) : 'badge-SEM_PRECO'}" style="font-size:9px;padding:1px 5px" title="${s ? quadrantTip(s) : ''}">${zone}</span></td>
       <td>${score}</td>
       <td>${s && s.unified_rank != null ? `<span style="font-size:11px;font-weight:600;color:${s.unified_rank>=70?'var(--green)':s.unified_rank>=45?'var(--yellow)':'var(--red)'}">${s.unified_rank.toFixed(0)}</span>` : '—'}</td>
       <td>${dy}</td>
@@ -5472,9 +5500,9 @@ function renderPortfolioTable() {
       ? (p.retorno_pct >= 0 ? '+' : '') + p.retorno_pct.toFixed(2)
       : nd();
     const zoneTd  = p.recommendation === 'FORA_CRITERIOS'
-      ? `<span class="rec-FORA_CRITERIOS" style="padding:2px 7px;border-radius:4px;font-size:11px" title="Zona real: ${zoneLbl(p.zone || '')} — não passou nos filtros obrigatórios">Fora critérios</span>`
+      ? `<span class="rec-FORA_CRITERIOS" style="padding:2px 7px;border-radius:4px;font-size:11px" title="Fora dos critérios de pré-qualificação · Sinal: ${quadrantSignalLbl(p)} · Zona Bazin: ${zoneLbl(p.zone || '')}${p.ias_score != null ? ' · IAS ' + p.ias_score.toFixed(0) + '/100' : ''}">Fora · ${quadrantSignalLbl(p)}</span>`
       : p.zone
-        ? `<span class="badge badge-${p.zone}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${p.ticker}')" title="Ver indicadores técnicos">${zoneLbl(p.zone)}</span>`
+        ? `<span class="badge ${quadrantBadgeClass(p)}" style="cursor:pointer" onclick="event.stopPropagation();openSwingChart('${p.ticker}')" title="${quadrantTip(p)}">${quadrantSignalLbl(p)}</span>`
         : nd();
     const scoreTd = p.weighted_score != null
       ? `<span class="wscore-pill wscore-${wscoreClass(p.weighted_score)}">${p.weighted_score.toFixed(1)}</span>`

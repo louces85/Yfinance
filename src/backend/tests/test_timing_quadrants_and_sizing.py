@@ -211,3 +211,21 @@ def test_position_plan_3_tranches_standard_fractional_lots_and_darf_20k_guard():
     assert dg["exempt_remaining_brl"] == 2_500.0
     assert dg["would_exceed_limit"] is True
     assert dg["alert"] == "FRACIONAR_VENDA_PROX_MES"
+
+
+def test_portfolio_positions_inherit_quadrant_and_ias_signals(monkeypatch):
+    from types import SimpleNamespace
+    from services import dividend_service, portfolio_service
+
+    monkeypatch.setattr(portfolio_service, "PriceService", lambda: SimpleNamespace(needs_update=lambda t: False))
+    monkeypatch.setattr(dividend_service, "ytd_paid_many", lambda tickers: {})
+    monkeypatch.setattr(dividend_service, "rolling_12m_paid_many", lambda tickers: {})
+
+    data = portfolio_service.load()
+    positions = data.get("positions") or []
+    if positions:
+        for p in positions:
+            assert "quadrant" in p
+            assert "entry_priority" in p
+            assert "ias_score" in p
+
