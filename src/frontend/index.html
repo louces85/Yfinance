@@ -1804,8 +1804,10 @@ function quadrantBadgeClass(s) {
     Q3_GATILHO_IDEAL: 'badge-Q3_GATILHO_IDEAL',
     Q2_ACUMULACAO:    'badge-Q2_ACUMULACAO',
     Q4_TENDENCIA:     'badge-Q4_TENDENCIA',
+    NEUTRO_AGUARDAR:  'badge-MONITORAR',
     Q1_FACA_CAINDO:   'badge-Q1_FACA_CAINDO',
     VETO_FUNDAMENTAL: 'badge-VETO_FUNDAMENTAL',
+    CARO:             'badge-CARO',
   };
   return qSet[s.quadrant] || ('badge-' + (s.zone || 'SEM_PRECO'));
 }
@@ -1816,8 +1818,10 @@ function quadrantSignalLbl(s) {
     Q3_GATILHO_IDEAL: '🎯 GATILHO',
     Q2_ACUMULACAO:    '🧲 ACUMULAR',
     Q4_TENDENCIA:     '📈 TENDÊNCIA',
+    NEUTRO_AGUARDAR:  '◉ AGUARDAR',
     Q1_FACA_CAINDO:   '🔪 FACA CAINDO',
     VETO_FUNDAMENTAL: '⛔ VETO ANO',
+    CARO:             '▲ ACIMA',
   };
   return qMap[s.quadrant] || zoneLbl(s.zone);
 }
