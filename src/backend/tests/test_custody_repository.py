@@ -172,6 +172,42 @@ def test_restore_backup_keeps_file_permissions(b3):
     assert _mode(path) == 0o664   # o temporário nasce 0600; a planilha não pode herdar isso
 
 
+def test_missing_lo_hint_and_external_uno_discovery(b3, monkeypatch):
+    """Garante mensagem acionável quando LibreOffice não existe e delegação ao Python UNO externo no macOS/.venv."""
+    (b3 / "Custodia1$.xls").write_bytes(b"x")
+    monkeypatch.setattr(custody_repository, "_cells", lambda _p: [["Data", "Corretora"]])
+    monkeypatch.setattr(custody_repository.importlib.util, "find_spec", lambda _n: None)
+    monkeypatch.setattr(custody_repository, "_find_soffice", lambda: None)
+
+    with pytest.raises(custody_repository.CustodyWriteError, match="LibreOffice"):
+        custody_repository.append_row({
+            "date": date(2026, 12, 30), "broker": "Inter", "ticker": "LEVE3",
+            "qty": 45, "price": 32.02, "sale_price": None,
+        })
+
+    called = {}
+
+    def _fake_ext(uno_py, soffice, src_copy, dst, values, new_index, timeout):
+        called["uno_py"] = uno_py
+        called["soffice"] = soffice
+        called["ticker"] = values["ticker"]
+        with open(dst, "wb") as fh:
+            fh.write(b"written")
+
+    monkeypatch.setattr(custody_repository, "_find_soffice", lambda: "/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    monkeypatch.setattr(custody_repository, "_find_external_uno_python", lambda: "/Applications/LibreOffice.app/Contents/Resources/python")
+    monkeypatch.setattr(custody_repository, "_append_via_external_uno", _fake_ext)
+    monkeypatch.setattr(custody_repository, "_verify_append", lambda *a, **k: None)
+
+    out = custody_repository.append_row({
+        "date": date(2026, 12, 30), "broker": "Inter", "ticker": "LEVE3",
+        "qty": 45, "price": 32.02, "sale_price": None,
+    })
+    assert called["ticker"] == "LEVE3"
+    assert called["uno_py"].endswith("Resources/python")
+    assert out["row"] == 1
+
+
 # ── gravação real pelo LibreOffice ─────────────────────────────────
 
 @pytest.fixture

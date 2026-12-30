@@ -16,10 +16,14 @@ quando o usuário salva no Calc.
 """
 
 import hashlib
+import importlib.util
+import json
 import math
 import os
+import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -231,7 +235,235 @@ def _a1(r: int, c: int) -> str:
 
 
 # ---------------------------------------------------------------------------
-# LibreOffice headless
+# Descoberta multiplataforma do LibreOffice (Linux system, Linux .venv e macOS)
+# ---------------------------------------------------------------------------
+
+_MACOS_SOFFICE_CANDIDATES = (
+    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    os.path.expanduser("~/Applications/LibreOffice.app/Contents/MacOS/soffice"),
+)
+
+_EXTERNAL_UNO_PYTHON_CANDIDATES = (
+    "/Applications/LibreOffice.app/Contents/Resources/python",
+    os.path.expanduser("~/Applications/LibreOffice.app/Contents/Resources/python"),
+    "/usr/bin/python3",
+)
+
+
+def _find_soffice() -> Optional[str]:
+    """Localiza o binário `soffice` no PATH ou no bundle padrão do macOS."""
+    found = shutil.which("soffice") or shutil.which("libreoffice")
+    if found:
+        return found
+    for cand in _MACOS_SOFFICE_CANDIDATES:
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _find_external_uno_python() -> Optional[str]:
+    """Quando o Python atual (ex.: .venv ou macOS) não possui `uno`, localiza o Python
+    embutido do LibreOffice (macOS) ou `/usr/bin/python3` com `python3-uno` (Linux)."""
+    for cand in _EXTERNAL_UNO_PYTHON_CANDIDATES:
+        if not (os.path.isfile(cand) and os.access(cand, os.X_OK)):
+            continue
+        if os.path.abspath(cand) == os.path.abspath(sys.executable):
+            continue
+        try:
+            proc = subprocess.run(
+                [cand, "-c", "import uno"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
+            if proc.returncode == 0:
+                return cand
+        except Exception:
+            continue
+    return None
+
+
+def _missing_lo_hint() -> str:
+    if platform.system() == "Darwin":
+        return (
+            "LibreOffice não encontrado no macOS. Instale com: "
+            "brew install --cask libreoffice"
+        )
+    return (
+        "LibreOffice (python3-uno) não encontrado. No Linux instale com: "
+        "sudo apt install libreoffice-calc python3-uno"
+    )
+
+
+_EXTERNAL_UNO_APPEND_SCRIPT = r"""
+import json, os, shutil, subprocess, sys, tempfile, threading, time
+from datetime import date
+import uno
+from com.sun.star.beans import PropertyValue
+from com.sun.star.connection import NoConnectException
+
+payload = json.loads(sys.argv[1])
+soffice = payload["soffice"]
+src_copy = payload["src_copy"]
+dst = payload["dst"]
+new_index = int(payload["new_index"])
+timeout = float(payload["timeout"])
+val_date = date.fromisoformat(payload["date"])
+broker = payload["broker"]
+ticker = payload["ticker"]
+qty = int(payload["qty"])
+price = float(payload["price"])
+sale_price = payload.get("sale_price")
+sale_header = payload["sale_header"]
+lo_filter = payload["lo_filter"]
+
+def make_prop(name, value):
+    p = PropertyValue()
+    p.Name = name
+    p.Value = value
+    return p
+
+profile = tempfile.mkdtemp(prefix="yf_lo_profile_")
+pipe = "yf_custody_%d_%d" % (os.getpid(), int(time.time() * 1000000))
+proc = subprocess.Popen(
+    [soffice, "-env:UserInstallation=" + uno.systemPathToFileUrl(profile),
+     "--headless", "--invisible", "--nologo", "--norestore", "--nodefault",
+     "--accept=pipe,name=%s;urp;" % pipe],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+)
+out = {"ok": False, "kind": "write", "msg": "erro desconhecido"}
+
+def _worker():
+    try:
+        local = uno.getComponentContext()
+        resolver = local.ServiceManager.createInstanceWithContext(
+            "com.sun.star.bridge.UnoUrlResolver", local)
+        ctx = None
+        while ctx is None:
+            try:
+                ctx = resolver.resolve("uno:pipe,name=%s;urp;StarOffice.ComponentContext" % pipe)
+            except NoConnectException:
+                if proc.poll() is not None:
+                    raise
+                time.sleep(0.1)
+        desktop = ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+        try:
+            doc = desktop.loadComponentFromURL(
+                uno.systemPathToFileUrl(src_copy), "_blank", 0, (make_prop("Hidden", True),))
+            try:
+                sheet = doc.Sheets.getByIndex(0)
+                for c in range(8):
+                    if sheet.getCellByPosition(c, new_index).getType().value != "EMPTY":
+                        out.update({"ok": False, "kind": "write", "msg": "a linha %d da planilha não está vazia" % (new_index + 1)})
+                        return
+                if new_index > 1:
+                    src_range = sheet.getCellRangeByPosition(0, new_index - 1, 6, new_index - 1).getRangeAddress()
+                    sheet.copyRange(sheet.getCellByPosition(0, new_index).getCellAddress(), src_range)
+                null = doc.NullDate
+                serial = (val_date - date(null.Year, null.Month, null.Day)).days
+                n = new_index + 1
+                sheet.getCellByPosition(0, new_index).setValue(serial)
+                sheet.getCellByPosition(1, new_index).setString(broker)
+                sheet.getCellByPosition(2, new_index).setString(ticker)
+                sheet.getCellByPosition(3, new_index).setValue(qty)
+                sheet.getCellByPosition(4, new_index).setValue(price)
+                sheet.getCellByPosition(5, new_index).setFormula("=D%d*E%d" % (n, n))
+                sheet.getCellByPosition(6, new_index).setValue(0)
+                if sale_price is not None:
+                    header = sheet.getCellByPosition(7, 0)
+                    if header.getString() not in ("", sale_header):
+                        out.update({"ok": False, "kind": "conflict", "msg": "A coluna H da planilha já é usada (cabeçalho '%s')." % header.getString()})
+                        return
+                    header.setString(sale_header)
+                    sheet.getCellByPosition(7, new_index).setValue(float(sale_price))
+                doc.calculateAll()
+                doc.storeToURL(
+                    uno.systemPathToFileUrl(dst),
+                    (make_prop("FilterName", lo_filter), make_prop("Overwrite", True))
+                )
+                out.update({"ok": True, "kind": "ok", "msg": ""})
+            finally:
+                doc.close(True)
+        finally:
+            try:
+                desktop.terminate()
+            except Exception:
+                pass
+    except Exception as e:
+        out.update({"ok": False, "kind": "write", "msg": "Falha no LibreOffice: %s %s" % (type(e).__name__, e)})
+
+t = threading.Thread(target=_worker, daemon=True)
+t.start()
+t.join(timeout)
+timed_out = t.is_alive()
+if timed_out:
+    proc.kill()
+try:
+    proc.wait(timeout=15)
+except subprocess.TimeoutExpired:
+    proc.kill()
+    proc.wait()
+t.join(5)
+shutil.rmtree(profile, ignore_errors=True)
+if timed_out:
+    out = {"ok": False, "kind": "write", "msg": "LibreOffice não respondeu em %ds." % int(timeout)}
+print(json.dumps(out))
+"""
+
+
+def _append_via_external_uno(
+    uno_py: str,
+    soffice: str,
+    src_copy: str,
+    dst: str,
+    values: dict,
+    new_index: int,
+    timeout: float,
+) -> None:
+    payload = {
+        "soffice":     soffice,
+        "src_copy":    src_copy,
+        "dst":         dst,
+        "new_index":   new_index,
+        "timeout":     timeout,
+        "date":        values["date"].isoformat(),
+        "broker":      values["broker"],
+        "ticker":      values["ticker"],
+        "qty":         int(values["qty"]),
+        "price":       float(values["price"]),
+        "sale_price":  float(values["sale_price"]) if values.get("sale_price") is not None else None,
+        "sale_header": SALE_PRICE_HEADER,
+        "lo_filter":   LO_FILTER,
+    }
+    try:
+        proc = subprocess.run(
+            [uno_py, "-c", _EXTERNAL_UNO_APPEND_SCRIPT, json.dumps(payload)],
+            capture_output=True,
+            text=True,
+            timeout=timeout + 20,
+        )
+    except subprocess.TimeoutExpired:
+        raise CustodyWriteError("LibreOffice não respondeu em %ds." % int(timeout))
+
+    stdout_lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    if not stdout_lines:
+        stderr_msg = (proc.stderr or "").strip()
+        raise CustodyWriteError(
+            "Falha ao executar Python UNO do LibreOffice: %s" % (stderr_msg or ("exit %d" % proc.returncode))
+        )
+    try:
+        res = json.loads(stdout_lines[-1])
+    except ValueError:
+        raise CustodyWriteError("Resposta inválida do LibreOffice UNO: %s" % stdout_lines[-1])
+
+    if not res.get("ok"):
+        if res.get("kind") == "conflict":
+            raise CustodyConflict(res.get("msg") or "Conflito na planilha.")
+        raise CustodyWriteError(res.get("msg") or "Falha no LibreOffice.")
+
+
+# ---------------------------------------------------------------------------
+# LibreOffice headless (em processo quando `uno` está disponível no Python atual)
 # ---------------------------------------------------------------------------
 
 def _run_in_soffice(work: Callable, timeout: float):
@@ -247,10 +479,10 @@ def _run_in_soffice(work: Callable, timeout: float):
         from com.sun.star.beans import PropertyValue
         from com.sun.star.connection import NoConnectException
     except ImportError:
-        raise CustodyWriteError("LibreOffice (python3-uno) não está disponível neste Python.")
-    soffice = shutil.which("soffice")
+        raise CustodyWriteError(_missing_lo_hint())
+    soffice = _find_soffice()
     if not soffice:
-        raise CustodyWriteError("LibreOffice (soffice) não encontrado no PATH.")
+        raise CustodyWriteError(_missing_lo_hint())
 
     def make_prop(name, value):
         p = PropertyValue()
@@ -449,8 +681,27 @@ def append_row(values: dict, verify: Optional[Callable[[List[dict]], None]] = No
             # pode aparecer ao lado da planilha real
             work_copy = os.path.join(workdir, os.path.basename(path))
             shutil.copyfile(path, work_copy)
-            _run_in_soffice(_lo_append_work(work_copy, tmp, values, new_index),
-                            rules.CUSTODY_LO_TIMEOUT_SECONDS)
+            has_inproc_uno = importlib.util.find_spec("uno") is not None
+            soffice_bin = _find_soffice()
+            if has_inproc_uno and soffice_bin:
+                _run_in_soffice(
+                    _lo_append_work(work_copy, tmp, values, new_index),
+                    rules.CUSTODY_LO_TIMEOUT_SECONDS,
+                )
+            else:
+                uno_py = _find_external_uno_python() if soffice_bin else None
+                if soffice_bin and uno_py:
+                    _append_via_external_uno(
+                        uno_py,
+                        soffice_bin,
+                        work_copy,
+                        tmp,
+                        values,
+                        new_index,
+                        rules.CUSTODY_LO_TIMEOUT_SECONDS,
+                    )
+                else:
+                    raise CustodyWriteError(_missing_lo_hint())
             _verify_append(before, tmp, values, new_index)
             if verify is not None:
                 verify(read_rows(tmp))
