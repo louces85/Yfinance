@@ -1,25 +1,25 @@
 {
-  "last_updated": "2026-12-20T19:03:09.490327",
+  "last_updated": "2026-12-30T18:20:55.092830",
   "data": {
     "IBOV": {
-      "price": 165061.0,
-      "change_pct": -0.12
+      "price": 168191.12,
+      "change_pct": -0.25
     },
     "USD": {
-      "price": 5.66,
-      "change_pct": -0.05
+      "price": 5.71,
+      "change_pct": 0.58
     },
     "SP500": {
-      "price": 7301.33,
-      "change_pct": 1.43
+      "price": 7331.44,
+      "change_pct": -0.84
     },
     "OURO": {
-      "price": 3677.9,
-      "change_pct": -0.35
+      "price": 3532.4,
+      "change_pct": null
     }
   },
   "macro": {
-    "last_updated": "2026-12-20T19:03:04.010031",
+    "last_updated": "2026-12-30T15:34:08.695826",
     "source_status": "live",
     "selic_annual": 0.1375,
     "ipca_12m": 0.048164,
@@ -29,7 +29,6 @@
     "rf_ntnb_last_valid_at": null,
     "erp_br_real": 0.0425,
     "ipca_factors_to_today": {
-      "2016": 1.6195,
       "2017": 1.5731,
       "2018": 1.5163,
       "2019": 1.4538,

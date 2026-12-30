@@ -1,5 +1,5 @@
 {
-  "last_updated": "2026-12-20T19:03:04.010031",
+  "last_updated": "2026-12-30T15:34:08.695826",
   "source_status": "live",
   "selic_annual": 0.1375,
   "ipca_12m": 0.048164,
@@ -9,7 +9,6 @@
   "rf_ntnb_last_valid_at": null,
   "erp_br_real": 0.0425,
   "ipca_factors_to_today": {
-    "2016": 1.6195,
     "2017": 1.5731,
     "2018": 1.5163,
     "2019": 1.4538,

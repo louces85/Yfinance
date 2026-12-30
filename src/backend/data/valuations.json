@@ -8,7 +8,7 @@
     "ABCB4": {
       "archetype": "FIN_BANCOS_SEG",
       "is_best": true,
-      "price_now": 23.18,
+      "price_now": 23.06,
       "price_min_6m": 22.24,
       "price_max_6m": 27.33,
       "avg_dividends_5y": 1.9605,
@@ -18,15 +18,15 @@
       "price_target_6pct": 25.97,
       "price_target_8pct": 19.48,
       "price_target_5pct": 31.17,
-      "dy_real": 6.72,
-      "dy_12m": 16.27,
+      "dy_real": 6.76,
+      "dy_12m": 16.35,
       "payout": 97.7,
       "payout_efetivo": 97.7,
       "payout_fcf": 274.8,
       "payout_divergencia": 177.1,
       "accumulation_score": 40.3,
-      "p_now_p_min": 1.0423,
-      "gain_pct_to_target": 12.04,
+      "p_now_p_min": 1.0369,
+      "gain_pct_to_target": 12.62,
       "rank": 18,
       "rank_max": 21,
       "zone": "COMPRA",
@@ -34,11 +34,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 0.5,
-        "ebitda_ytd_yoy_pct": 0.9,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 6.6,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 6.6
       },
       "weighted_score": {
         "score": 90.0,
@@ -249,7 +249,7 @@
       },
       "dcf": {
         "intrinsic_value": 19.75,
-        "margin_of_safety": -17.4,
+        "margin_of_safety": -16.8,
         "model": "RESIDUAL_INCOME_2S_REAL",
         "lpa": 3.86,
         "lpa_recorrente": 3.86,
@@ -259,7 +259,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -6.56,
+        "g_implied_real_pct": -6.66,
         "g_benchmark_real_pct": 10.0,
         "mode": "FCFE",
         "clamped": null
@@ -325,7 +325,7 @@
         "segment": "Bancos"
       },
       "ticker": "ABCB4",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "ABEV3": {
       "archetype": "COMPOUNDERS_GERAL",
@@ -2890,7 +2890,7 @@
     "BAZA3": {
       "archetype": "FIN_BANCOS_SEG",
       "is_best": true,
-      "price_now": 59.83,
+      "price_now": 59.61,
       "price_min_6m": 54.54,
       "price_max_6m": 73.96,
       "avg_dividends_5y": 6.629,
@@ -2900,27 +2900,27 @@
       "price_target_6pct": 106.25,
       "price_target_8pct": 79.69,
       "price_target_5pct": 127.5,
-      "dy_real": 10.66,
-      "dy_12m": 20.03,
+      "dy_real": 10.69,
+      "dy_12m": 20.1,
       "payout": 79.45,
       "payout_efetivo": 79.45,
       "payout_fcf": 104.2,
       "payout_divergencia": 24.8,
       "accumulation_score": 23.4,
-      "p_now_p_min": 1.097,
-      "gain_pct_to_target": 77.59,
+      "p_now_p_min": 1.093,
+      "gain_pct_to_target": 78.24,
       "rank": 20,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "ATENCAO",
-        "state": "DESACELERANDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -23.5,
-        "ebitda_ytd_yoy_pct": -50.1,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "FORTE",
+        "state": "EXPANDINDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": 14.1,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": 14.1
       },
       "weighted_score": {
         "score": 97.5,
@@ -2929,13 +2929,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 6,
+        "score": 7,
         "score_max": 9,
-        "label": "MODERADO",
+        "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": false,
+          "p3_lucro_crescendo": true,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": false,
@@ -3131,7 +3131,7 @@
       },
       "dcf": {
         "intrinsic_value": 111.85,
-        "margin_of_safety": 46.5,
+        "margin_of_safety": 46.7,
         "model": "RESIDUAL_INCOME_2S_REAL",
         "lpa": 15.08,
         "lpa_recorrente": 15.08,
@@ -3141,7 +3141,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -14.37,
+        "g_implied_real_pct": -14.46,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -3207,7 +3207,7 @@
         "segment": "Bancos"
       },
       "ticker": "BAZA3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "BBAS3": {
       "archetype": "FIN_BANCOS_SEG",
@@ -5132,7 +5132,7 @@
     "BMGB4": {
       "archetype": "FIN_BANCOS_SEG",
       "is_best": true,
-      "price_now": 4.9,
+      "price_now": 4.89,
       "price_min_6m": 4.62,
       "price_max_6m": 5.82,
       "avg_dividends_5y": 0.4202,
@@ -5142,15 +5142,15 @@
       "price_target_6pct": 4.99,
       "price_target_8pct": 3.74,
       "price_target_5pct": 5.98,
-      "dy_real": 6.11,
-      "dy_12m": 11.07,
+      "dy_real": 6.12,
+      "dy_12m": 11.09,
       "payout": 45.09,
       "payout_efetivo": 45.09,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 25.0,
-      "p_now_p_min": 1.0606,
-      "gain_pct_to_target": 1.84,
+      "p_now_p_min": 1.0584,
+      "gain_pct_to_target": 2.04,
       "rank": 18,
       "rank_max": 21,
       "zone": "COMPRA",
@@ -5158,11 +5158,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 1.1,
-        "ebitda_ytd_yoy_pct": -13.7,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 7.8,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 7.8
       },
       "weighted_score": {
         "score": 86.2,
@@ -5373,7 +5373,7 @@
       },
       "dcf": {
         "intrinsic_value": 1.92,
-        "margin_of_safety": -155.2,
+        "margin_of_safety": -154.7,
         "model": "RESIDUAL_INCOME_2S_REAL",
         "lpa": 0.91,
         "lpa_recorrente": 0.4603,
@@ -5383,7 +5383,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 12.26,
+        "g_implied_real_pct": 12.24,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -5449,7 +5449,7 @@
         "segment": "Bancos"
       },
       "ticker": "BMGB4",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "BPAC11": {
       "archetype": "FIN_BANCOS_SEG",
@@ -7056,37 +7056,37 @@
     "BRSR6": {
       "archetype": "FIN_BANCOS_SEG",
       "is_best": true,
-      "price_now": 11.52,
+      "price_now": 11.43,
       "price_min_6m": 13.15,
       "price_max_6m": 18.62,
       "avg_dividends_5y": 1.1694,
       "dividends_sum_12m": 1.5868,
       "dividend_sustainable": 1.1425,
-      "bazin_deteriorating": false,
+      "bazin_deteriorating": true,
       "price_target_6pct": 19.04,
       "price_target_8pct": 14.28,
       "price_target_5pct": 22.85,
-      "dy_real": 9.92,
-      "dy_12m": 13.77,
+      "dy_real": 10.0,
+      "dy_12m": 13.88,
       "payout": 33.35,
       "payout_efetivo": 33.35,
       "payout_fcf": 3.9,
       "payout_divergencia": 29.5,
       "accumulation_score": 38.7,
-      "p_now_p_min": 0.876,
-      "gain_pct_to_target": 65.28,
+      "p_now_p_min": 0.8692,
+      "gain_pct_to_target": 66.58,
       "rank": 20,
       "rank_max": 21,
-      "zone": "COMPRA_FORTE",
-      "veto_ano_corrente": false,
+      "zone": "MONITORAR",
+      "veto_ano_corrente": true,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 2.7,
-        "ebitda_ytd_yoy_pct": 4.1,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "DETERIORANDO",
+        "state": "CONTRAINDO",
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -60.0,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -60.0
       },
       "weighted_score": {
         "score": 97.5,
@@ -7095,13 +7095,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 9,
+        "score": 8,
         "score_max": 9,
         "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": true,
+          "p3_lucro_crescendo": false,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": true,
@@ -7297,7 +7297,7 @@
       },
       "dcf": {
         "intrinsic_value": 15.42,
-        "margin_of_safety": 25.3,
+        "margin_of_safety": 25.9,
         "model": "RESIDUAL_INCOME_2S_REAL",
         "lpa": 4.31,
         "lpa_recorrente": 4.31,
@@ -7307,7 +7307,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -26.98,
+        "g_implied_real_pct": -27.25,
         "g_benchmark_real_pct": 3.0,
         "mode": "FCFE",
         "clamped": null
@@ -7373,12 +7373,12 @@
         "segment": "Bancos"
       },
       "ticker": "BRSR6",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "CEBR3": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 23.15,
+      "price_now": 23.55,
       "price_min_6m": 23.15,
       "price_max_6m": 33.71,
       "avg_dividends_5y": 4.1769,
@@ -7388,15 +7388,15 @@
       "price_target_6pct": 32.87,
       "price_target_8pct": 24.65,
       "price_target_5pct": 39.44,
-      "dy_real": 8.52,
-      "dy_12m": 21.34,
+      "dy_real": 8.37,
+      "dy_12m": 20.98,
       "payout": 212.97,
       "payout_efetivo": 212.97,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 23.4,
-      "p_now_p_min": 1.0,
-      "gain_pct_to_target": 41.99,
+      "p_now_p_min": 1.0173,
+      "gain_pct_to_target": 39.58,
       "rank": 16,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
@@ -7404,11 +7404,11 @@
       "current_year": {
         "status": "ATENCAO",
         "state": "DESACELERANDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -9.9,
-        "ebitda_ytd_yoy_pct": -9.0,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -14.9,
+        "ebitda_ytd_yoy_pct": -5.0,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -14.9
       },
       "weighted_score": {
         "score": 81.2,
@@ -7619,7 +7619,7 @@
       },
       "dcf": {
         "intrinsic_value": 19.66,
-        "margin_of_safety": -17.8,
+        "margin_of_safety": -19.8,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 2.32,
         "lpa_recorrente": 2.32,
@@ -7629,7 +7629,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 8.23,
+        "g_implied_real_pct": 9.15,
         "g_benchmark_real_pct": -21.24,
         "mode": "FCFE",
         "clamped": null
@@ -7695,12 +7695,12 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "CEBR3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "CEBR5": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 22.95,
+      "price_now": 22.8,
       "price_min_6m": 22.26,
       "price_max_6m": 28.27,
       "avg_dividends_5y": 4.1769,
@@ -7710,15 +7710,15 @@
       "price_target_6pct": 32.87,
       "price_target_8pct": 24.65,
       "price_target_5pct": 39.44,
-      "dy_real": 8.59,
-      "dy_12m": 21.53,
+      "dy_real": 8.65,
+      "dy_12m": 21.67,
       "payout": 212.97,
       "payout_efetivo": 212.97,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 21.8,
-      "p_now_p_min": 1.031,
-      "gain_pct_to_target": 43.22,
+      "p_now_p_min": 1.0243,
+      "gain_pct_to_target": 44.17,
       "rank": 16,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
@@ -7726,11 +7726,11 @@
       "current_year": {
         "status": "ATENCAO",
         "state": "DESACELERANDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -9.9,
-        "ebitda_ytd_yoy_pct": -9.0,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -14.9,
+        "ebitda_ytd_yoy_pct": -5.0,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -14.9
       },
       "weighted_score": {
         "score": 81.2,
@@ -7941,7 +7941,7 @@
       },
       "dcf": {
         "intrinsic_value": 19.65,
-        "margin_of_safety": -16.8,
+        "margin_of_safety": -16.0,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 2.32,
         "lpa_recorrente": 2.32,
@@ -7951,7 +7951,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 7.75,
+        "g_implied_real_pct": 7.38,
         "g_benchmark_real_pct": -21.24,
         "mode": "FCFE",
         "clamped": null
@@ -8017,7 +8017,7 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "CEBR5",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "CLSC4": {
       "archetype": "UTILITIES_CONCESSOES",
@@ -8344,7 +8344,7 @@
     "CMIG3": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 17.38,
+      "price_now": 17.01,
       "price_min_6m": 14.05,
       "price_max_6m": 19.4,
       "avg_dividends_5y": 1.4193,
@@ -8354,27 +8354,27 @@
       "price_target_6pct": 23.94,
       "price_target_8pct": 17.96,
       "price_target_5pct": 28.73,
-      "dy_real": 8.27,
-      "dy_12m": 8.03,
+      "dy_real": 8.45,
+      "dy_12m": 8.21,
       "payout": 82.59,
       "payout_efetivo": 82.59,
       "payout_fcf": 134.9,
       "payout_divergencia": 52.3,
       "accumulation_score": 42.7,
-      "p_now_p_min": 1.237,
-      "gain_pct_to_target": 37.74,
+      "p_now_p_min": 1.2107,
+      "gain_pct_to_target": 40.74,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -1.2,
-        "ebitda_ytd_yoy_pct": -0.6,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -20.5,
+        "ebitda_ytd_yoy_pct": -10.3,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -20.5
       },
       "weighted_score": {
         "score": 85.0,
@@ -8585,7 +8585,7 @@
       },
       "dcf": {
         "intrinsic_value": 15.58,
-        "margin_of_safety": -11.6,
+        "margin_of_safety": -9.2,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 1.69,
         "lpa_recorrente": 1.69,
@@ -8595,7 +8595,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 9.82,
+        "g_implied_real_pct": 8.7,
         "g_benchmark_real_pct": 5.82,
         "mode": "FCFE",
         "clamped": null
@@ -8661,12 +8661,12 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "CMIG3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "CMIG4": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 11.36,
+      "price_now": 11.04,
       "price_min_6m": 10.38,
       "price_max_6m": 13.34,
       "avg_dividends_5y": 1.3581,
@@ -8676,27 +8676,27 @@
       "price_target_6pct": 23.94,
       "price_target_8pct": 17.96,
       "price_target_5pct": 28.73,
-      "dy_real": 12.65,
-      "dy_12m": 11.27,
+      "dy_real": 13.01,
+      "dy_12m": 11.6,
       "payout": 75.79,
       "payout_efetivo": 75.79,
       "payout_fcf": 123.8,
       "payout_divergencia": 48.0,
       "accumulation_score": 46.0,
-      "p_now_p_min": 1.0944,
-      "gain_pct_to_target": 110.74,
+      "p_now_p_min": 1.0636,
+      "gain_pct_to_target": 116.85,
       "rank": 18,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -1.2,
-        "ebitda_ytd_yoy_pct": -0.6,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -20.5,
+        "ebitda_ytd_yoy_pct": -10.3,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -20.5
       },
       "weighted_score": {
         "score": 88.8,
@@ -8907,7 +8907,7 @@
       },
       "dcf": {
         "intrinsic_value": 17.5,
-        "margin_of_safety": 35.1,
+        "margin_of_safety": 36.9,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 1.69,
         "lpa_recorrente": 1.69,
@@ -8917,18 +8917,18 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -6.22,
+        "g_implied_real_pct": -6.74,
         "g_benchmark_real_pct": 5.82,
         "mode": "FCFE",
         "clamped": null
       },
       "convergence": {
-        "score": 2,
+        "score": 3,
         "max_score": 3,
         "pillars": {
           "renda_sustentavel": true,
           "intrinseco_mos_e_g": true,
-          "relativo_pos_ir": false
+          "relativo_pos_ir": true
         }
       },
       "flags": {
@@ -8983,7 +8983,7 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "CMIG4",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "CMIN3": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -9628,7 +9628,7 @@
     "CPFE3": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 42.29,
+      "price_now": 41.76,
       "price_min_6m": 40.24,
       "price_max_6m": 52.92,
       "avg_dividends_5y": 2.922,
@@ -9638,27 +9638,27 @@
       "price_target_6pct": 56.96,
       "price_target_8pct": 42.72,
       "price_target_5pct": 68.35,
-      "dy_real": 8.08,
-      "dy_12m": 8.82,
+      "dy_real": 8.18,
+      "dy_12m": 8.94,
       "payout": 74.63,
       "payout_efetivo": 74.63,
       "payout_fcf": 60.4,
       "payout_divergencia": 14.2,
       "accumulation_score": 37.5,
-      "p_now_p_min": 1.0509,
-      "gain_pct_to_target": 34.69,
+      "p_now_p_min": 1.0378,
+      "gain_pct_to_target": 36.4,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 5.1,
-        "ebitda_ytd_yoy_pct": -4.6,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -7.6,
+        "ebitda_ytd_yoy_pct": 4.2,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -7.6
       },
       "weighted_score": {
         "score": 85.0,
@@ -9667,13 +9667,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 9,
+        "score": 8,
         "score_max": 9,
         "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": true,
+          "p3_lucro_crescendo": false,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": true,
@@ -9869,7 +9869,7 @@
       },
       "dcf": {
         "intrinsic_value": 58.96,
-        "margin_of_safety": 28.3,
+        "margin_of_safety": 29.2,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 5.0,
         "lpa_recorrente": 5.0,
@@ -9879,7 +9879,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -2.16,
+        "g_implied_real_pct": -2.37,
         "g_benchmark_real_pct": 4.44,
         "mode": "FCFE",
         "clamped": null
@@ -9945,7 +9945,7 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "CPFE3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "CPLE3": {
       "archetype": "UTILITIES_CONCESSOES",
@@ -10912,7 +10912,7 @@
     "CSUD3": {
       "archetype": "COMPOUNDERS_GERAL",
       "is_best": false,
-      "price_now": 13.47,
+      "price_now": 13.46,
       "price_min_6m": 14.0,
       "price_max_6m": 19.57,
       "avg_dividends_5y": 1.587,
@@ -10923,26 +10923,26 @@
       "price_target_8pct": 14.53,
       "price_target_5pct": 23.24,
       "dy_real": 8.63,
-      "dy_12m": 18.74,
+      "dy_12m": 18.76,
       "payout": 103.91,
       "payout_efetivo": 103.91,
       "payout_fcf": 216.1,
       "payout_divergencia": 112.2,
       "accumulation_score": 29.0,
-      "p_now_p_min": 0.9621,
-      "gain_pct_to_target": 43.8,
+      "p_now_p_min": 0.9614,
+      "gain_pct_to_target": 43.91,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -4.1,
-        "ebitda_ytd_yoy_pct": -12.8,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -15.2,
+        "ebitda_ytd_yoy_pct": 3.9,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -15.2
       },
       "weighted_score": {
         "score": 85.0,
@@ -11163,7 +11163,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -7.38,
+        "g_implied_real_pct": -7.4,
         "g_benchmark_real_pct": 10.0,
         "mode": "FCFE",
         "clamped": null
@@ -11229,7 +11229,7 @@
         "segment": "Serviços Diversos"
       },
       "ticker": "CSUD3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "CURY3": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -11870,7 +11870,7 @@
     "CYRE3": {
       "archetype": "CICLICAS_COMMODITIES",
       "is_best": false,
-      "price_now": 20.35,
+      "price_now": 20.01,
       "price_min_6m": 19.76,
       "price_max_6m": 32.17,
       "avg_dividends_5y": 1.7422,
@@ -11880,27 +11880,27 @@
       "price_target_6pct": 16.36,
       "price_target_8pct": 12.27,
       "price_target_5pct": 19.63,
-      "dy_real": 4.82,
-      "dy_12m": 13.41,
+      "dy_real": 4.9,
+      "dy_12m": 13.64,
       "payout": 62.61,
       "payout_efetivo": 62.61,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 24.2,
-      "p_now_p_min": 1.0299,
-      "gain_pct_to_target": -19.61,
+      "p_now_p_min": 1.0127,
+      "gain_pct_to_target": -18.24,
       "rank": 16,
       "rank_max": 21,
       "zone": "CARO",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -1.4,
-        "ebitda_ytd_yoy_pct": -0.2,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -21.0,
+        "ebitda_ytd_yoy_pct": -11.6,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -21.0
       },
       "weighted_score": {
         "score": 81.2,
@@ -12111,7 +12111,7 @@
       },
       "dcf": {
         "intrinsic_value": 17.72,
-        "margin_of_safety": -14.8,
+        "margin_of_safety": -12.9,
         "model": "MID_CYCLE_NOPAT_7Y_REAL",
         "lpa": 4.36,
         "lpa_recorrente": 4.36,
@@ -12121,18 +12121,18 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -8.2,
+        "g_implied_real_pct": -8.55,
         "g_benchmark_real_pct": -2.48,
         "mode": "FCFE",
         "clamped": null
       },
       "convergence": {
-        "score": 0,
+        "score": 1,
         "max_score": 3,
         "pillars": {
           "renda_sustentavel": false,
           "intrinseco_mos_e_g": false,
-          "relativo_pos_ir": false
+          "relativo_pos_ir": true
         }
       },
       "flags": {
@@ -12187,7 +12187,7 @@
         "segment": "Incorporações"
       },
       "ticker": "CYRE3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "DEXP3": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -14446,37 +14446,37 @@
     "EZTC3": {
       "archetype": "CICLICAS_COMMODITIES",
       "is_best": false,
-      "price_now": 9.55,
+      "price_now": 9.41,
       "price_min_6m": 11.15,
       "price_max_6m": 16.39,
       "avg_dividends_5y": 0.7699,
       "dividends_sum_12m": 1.1353,
       "dividend_sustainable": 0.6941,
-      "bazin_deteriorating": false,
+      "bazin_deteriorating": true,
       "price_target_6pct": 11.57,
       "price_target_8pct": 8.68,
       "price_target_5pct": 13.88,
-      "dy_real": 7.27,
-      "dy_12m": 11.89,
+      "dy_real": 7.38,
+      "dy_12m": 12.06,
       "payout": 24.06,
       "payout_efetivo": 24.06,
       "payout_fcf": 26.7,
       "payout_divergencia": 2.6,
       "accumulation_score": 40.3,
-      "p_now_p_min": 0.8565,
-      "gain_pct_to_target": 21.15,
+      "p_now_p_min": 0.8439,
+      "gain_pct_to_target": 22.95,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 5.3,
-        "ebitda_ytd_yoy_pct": 3.2,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "DETERIORANDO",
+        "state": "CONTRAINDO",
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -53.4,
+        "ebitda_ytd_yoy_pct": -42.4,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -53.4
       },
       "weighted_score": {
         "score": 82.5,
@@ -14485,13 +14485,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 7,
+        "score": 6,
         "score_max": 9,
-        "label": "FORTE",
+        "label": "MODERADO",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": true,
+          "p3_lucro_crescendo": false,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": true,
@@ -14687,7 +14687,7 @@
       },
       "dcf": {
         "intrinsic_value": 7.94,
-        "margin_of_safety": -20.3,
+        "margin_of_safety": -18.5,
         "model": "MID_CYCLE_NOPAT_7Y_REAL",
         "lpa": 2.02,
         "lpa_recorrente": 2.02,
@@ -14697,7 +14697,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -9.35,
+        "g_implied_real_pct": -9.66,
         "g_benchmark_real_pct": 1.68,
         "mode": "FCFE",
         "clamped": null
@@ -14763,7 +14763,7 @@
         "segment": "Incorporações"
       },
       "ticker": "EZTC3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "FESA4": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -18298,7 +18298,7 @@
     "INTB3": {
       "archetype": "COMPOUNDERS_GERAL",
       "is_best": false,
-      "price_now": 16.13,
+      "price_now": 15.83,
       "price_min_6m": 11.71,
       "price_max_6m": 15.97,
       "avg_dividends_5y": 0.7905,
@@ -18308,15 +18308,15 @@
       "price_target_6pct": 9.88,
       "price_target_8pct": 7.41,
       "price_target_5pct": 11.85,
-      "dy_real": 3.67,
-      "dy_12m": 6.99,
+      "dy_real": 3.74,
+      "dy_12m": 7.13,
       "payout": 64.47,
       "payout_efetivo": 64.47,
       "payout_fcf": 38.0,
       "payout_divergencia": 26.5,
       "accumulation_score": 33.9,
-      "p_now_p_min": 1.3775,
-      "gain_pct_to_target": -38.75,
+      "p_now_p_min": 1.3518,
+      "gain_pct_to_target": -37.59,
       "rank": 15,
       "rank_max": 21,
       "zone": "CARO",
@@ -18324,11 +18324,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 18.9,
-        "ebitda_ytd_yoy_pct": 12.9,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": 15.7,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": 15.7
       },
       "weighted_score": {
         "score": 78.8,
@@ -18535,7 +18535,7 @@
       },
       "dcf": {
         "intrinsic_value": 16.01,
-        "margin_of_safety": -0.7,
+        "margin_of_safety": 1.1,
         "model": "DCF_CLEAN_SURPLUS_2S_REAL",
         "lpa": 1.75,
         "lpa_recorrente": 1.75,
@@ -18545,7 +18545,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 2.38,
+        "g_implied_real_pct": 1.22,
         "g_benchmark_real_pct": 3.0,
         "mode": "FCFE",
         "clamped": null
@@ -18611,12 +18611,12 @@
         "segment": "Computadores e Equipamentos"
       },
       "ticker": "INTB3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "ITSA3": {
       "archetype": "FIN_FEE_HOLDING",
       "is_best": true,
-      "price_now": 13.14,
+      "price_now": 12.95,
       "price_min_6m": 12.42,
       "price_max_6m": 14.81,
       "avg_dividends_5y": 0.9317,
@@ -18626,15 +18626,15 @@
       "price_target_6pct": 10.28,
       "price_target_8pct": 7.71,
       "price_target_5pct": 12.33,
-      "dy_real": 4.69,
-      "dy_12m": 9.96,
+      "dy_real": 4.76,
+      "dy_12m": 10.11,
       "payout": 86.68,
       "payout_efetivo": 86.68,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 34.7,
-      "p_now_p_min": 1.058,
-      "gain_pct_to_target": -21.77,
+      "p_now_p_min": 1.0427,
+      "gain_pct_to_target": -20.62,
       "rank": 15,
       "rank_max": 21,
       "zone": "CARO",
@@ -18642,11 +18642,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 3.1,
-        "ebitda_ytd_yoy_pct": 2.4,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 17.8,
+        "ebitda_ytd_yoy_pct": 13.8,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 17.8
       },
       "weighted_score": {
         "score": 78.8,
@@ -18857,7 +18857,7 @@
       },
       "dcf": {
         "intrinsic_value": 13.42,
-        "margin_of_safety": 2.1,
+        "margin_of_safety": 3.5,
         "model": "DDM_FCFE_2S_REAL",
         "lpa": 1.51,
         "lpa_recorrente": 1.51,
@@ -18867,7 +18867,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 2.05,
+        "g_implied_real_pct": 1.04,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -18933,12 +18933,12 @@
         "segment": "Bancos"
       },
       "ticker": "ITSA3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "ITSA4": {
       "archetype": "FIN_FEE_HOLDING",
       "is_best": true,
-      "price_now": 12.88,
+      "price_now": 12.7,
       "price_min_6m": 12.25,
       "price_max_6m": 15.05,
       "avg_dividends_5y": 0.9329,
@@ -18948,15 +18948,15 @@
       "price_target_6pct": 10.31,
       "price_target_8pct": 7.74,
       "price_target_5pct": 12.38,
-      "dy_real": 4.8,
-      "dy_12m": 10.16,
+      "dy_real": 4.87,
+      "dy_12m": 10.31,
       "payout": 86.68,
       "payout_efetivo": 86.68,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 27.4,
-      "p_now_p_min": 1.0514,
-      "gain_pct_to_target": -19.95,
+      "p_now_p_min": 1.0367,
+      "gain_pct_to_target": -18.82,
       "rank": 15,
       "rank_max": 21,
       "zone": "CARO",
@@ -18964,11 +18964,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 3.1,
-        "ebitda_ytd_yoy_pct": 2.4,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 17.8,
+        "ebitda_ytd_yoy_pct": 13.8,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 17.8
       },
       "weighted_score": {
         "score": 78.8,
@@ -19179,7 +19179,7 @@
       },
       "dcf": {
         "intrinsic_value": 15.2,
-        "margin_of_safety": 15.3,
+        "margin_of_safety": 16.4,
         "model": "DDM_FCFE_2S_REAL",
         "lpa": 1.51,
         "lpa_recorrente": 1.51,
@@ -19189,7 +19189,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -1.37,
+        "g_implied_real_pct": -1.61,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -19255,7 +19255,7 @@
         "segment": "Bancos"
       },
       "ticker": "ITSA4",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "ITUB3": {
       "archetype": "FIN_BANCOS_SEG",
@@ -20226,7 +20226,7 @@
     "KEPL3": {
       "archetype": "COMPOUNDERS_GERAL",
       "is_best": false,
-      "price_now": 7.18,
+      "price_now": 7.3,
       "price_min_6m": 6.2,
       "price_max_6m": 10.5,
       "avg_dividends_5y": 0.9294,
@@ -20236,27 +20236,27 @@
       "price_target_6pct": 10.25,
       "price_target_8pct": 7.69,
       "price_target_5pct": 12.3,
-      "dy_real": 8.57,
-      "dy_12m": 6.03,
+      "dy_real": 8.42,
+      "dy_12m": 5.93,
       "payout": 52.77,
       "payout_efetivo": 52.77,
       "payout_fcf": 161.4,
       "payout_divergencia": 108.6,
       "accumulation_score": 46.0,
-      "p_now_p_min": 1.1581,
-      "gain_pct_to_target": 42.76,
+      "p_now_p_min": 1.1774,
+      "gain_pct_to_target": 40.41,
       "rank": 17,
       "rank_max": 21,
-      "zone": "COMPRA_FORTE",
-      "veto_ano_corrente": false,
+      "zone": "MONITORAR",
+      "veto_ano_corrente": true,
       "current_year": {
-        "status": "ATENCAO",
-        "state": "DESACELERANDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -5.4,
-        "ebitda_ytd_yoy_pct": -8.5,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "DETERIORANDO",
+        "state": "CONTRAINDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -56.1,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -56.1
       },
       "weighted_score": {
         "score": 85.0,
@@ -20467,7 +20467,7 @@
       },
       "dcf": {
         "intrinsic_value": 5.75,
-        "margin_of_safety": -24.9,
+        "margin_of_safety": -27.0,
         "model": "DCF_CLEAN_SURPLUS_2S_REAL",
         "lpa": 0.82,
         "lpa_recorrente": 0.82,
@@ -20477,7 +20477,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -0.26,
+        "g_implied_real_pct": 0.11,
         "g_benchmark_real_pct": 3.0,
         "mode": "FCFE",
         "clamped": null
@@ -20543,7 +20543,7 @@
         "segment": "Máq. e Equip. Industriais"
       },
       "ticker": "KEPL3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "KLBN11": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -21514,7 +21514,7 @@
     "LAVV3": {
       "archetype": "CICLICAS_COMMODITIES",
       "is_best": false,
-      "price_now": 8.53,
+      "price_now": 8.34,
       "price_min_6m": 10.04,
       "price_max_6m": 18.98,
       "avg_dividends_5y": 1.1288,
@@ -21524,27 +21524,27 @@
       "price_target_6pct": 10.2,
       "price_target_8pct": 7.65,
       "price_target_5pct": 12.23,
-      "dy_real": 7.17,
-      "dy_12m": 30.17,
+      "dy_real": 7.33,
+      "dy_12m": 30.85,
       "payout": 126.76,
       "payout_efetivo": 126.76,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 38.7,
-      "p_now_p_min": 0.8496,
-      "gain_pct_to_target": 19.58,
+      "p_now_p_min": 0.8307,
+      "gain_pct_to_target": 22.3,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -3.1,
-        "ebitda_ytd_yoy_pct": -4.6,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -12.8,
+        "ebitda_ytd_yoy_pct": 4.8,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -12.8
       },
       "weighted_score": {
         "score": 86.2,
@@ -21751,7 +21751,7 @@
       },
       "dcf": {
         "intrinsic_value": 8.76,
-        "margin_of_safety": 2.6,
+        "margin_of_safety": 4.8,
         "model": "MID_CYCLE_NOPAT_7Y_REAL",
         "lpa": 2.03,
         "lpa_recorrente": 2.03,
@@ -21761,7 +21761,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -8.01,
+        "g_implied_real_pct": -8.47,
         "g_benchmark_real_pct": 10.0,
         "mode": "FCFE",
         "clamped": null
@@ -21827,7 +21827,7 @@
         "segment": "Incorporações"
       },
       "ticker": "LAVV3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "LEVE3": {
       "archetype": "COMPOUNDERS_GERAL",
@@ -23120,7 +23120,7 @@
     "MELK3": {
       "archetype": "CICLICAS_COMMODITIES",
       "is_best": false,
-      "price_now": 2.15,
+      "price_now": 2.18,
       "price_min_6m": 2.87,
       "price_max_6m": 4.01,
       "avg_dividends_5y": 0.7426,
@@ -23130,27 +23130,27 @@
       "price_target_6pct": 5.02,
       "price_target_8pct": 3.76,
       "price_target_5pct": 6.02,
-      "dy_real": 14.0,
-      "dy_12m": 19.38,
+      "dy_real": 13.81,
+      "dy_12m": 19.11,
       "payout": 69.43,
       "payout_efetivo": 69.43,
       "payout_fcf": null,
       "payout_divergencia": null,
       "accumulation_score": 41.9,
-      "p_now_p_min": 0.7491,
-      "gain_pct_to_target": 133.49,
+      "p_now_p_min": 0.7596,
+      "gain_pct_to_target": 130.28,
       "rank": 18,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 9.9,
-        "ebitda_ytd_yoy_pct": 25.5,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -13.1,
+        "ebitda_ytd_yoy_pct": 0.3,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -13.1
       },
       "weighted_score": {
         "score": 85.0,
@@ -23159,13 +23159,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 7,
+        "score": 6,
         "score_max": 9,
-        "label": "FORTE",
+        "label": "MODERADO",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": true,
+          "p3_lucro_crescendo": false,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": false,
@@ -23357,7 +23357,7 @@
       },
       "dcf": {
         "intrinsic_value": 0.92,
-        "margin_of_safety": -133.7,
+        "margin_of_safety": -137.0,
         "model": "MID_CYCLE_NOPAT_7Y_REAL",
         "lpa": 0.6,
         "lpa_recorrente": 0.6,
@@ -23367,7 +23367,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 10.74,
+        "g_implied_real_pct": 10.92,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFF_EV",
         "clamped": null
@@ -23433,7 +23433,7 @@
         "segment": "Incorporações"
       },
       "ticker": "MELK3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "MILS3": {
       "archetype": "COMPOUNDERS_GERAL",
@@ -26646,7 +26646,7 @@
     "POMO3": {
       "archetype": "CICLICAS_COMMODITIES",
       "is_best": false,
-      "price_now": 3.02,
+      "price_now": 2.91,
       "price_min_6m": 4.6,
       "price_max_6m": 6.66,
       "avg_dividends_5y": 0.5856,
@@ -26656,27 +26656,27 @@
       "price_target_6pct": 4.6,
       "price_target_8pct": 3.45,
       "price_target_5pct": 5.52,
-      "dy_real": 9.13,
-      "dy_12m": 31.26,
+      "dy_real": 9.48,
+      "dy_12m": 32.44,
       "payout": 94.41,
       "payout_efetivo": 94.41,
       "payout_fcf": 103.3,
       "payout_divergencia": 8.9,
       "accumulation_score": 20.2,
-      "p_now_p_min": 0.6565,
-      "gain_pct_to_target": 52.32,
+      "p_now_p_min": 0.6326,
+      "gain_pct_to_target": 58.08,
       "rank": 18,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
       "veto_ano_corrente": false,
       "current_year": {
-        "status": "FORTE",
-        "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": 1.7,
-        "ebitda_ytd_yoy_pct": -5.4,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "status": "ATENCAO",
+        "state": "DESACELERANDO",
+        "period_label": "2T26",
+        "lucro_ytd_yoy_pct": -14.7,
+        "ebitda_ytd_yoy_pct": -16.2,
+        "last_quarter_label": "2T26",
+        "last_quarter_yoy_pct": -14.7
       },
       "weighted_score": {
         "score": 88.8,
@@ -26685,13 +26685,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 8,
+        "score": 7,
         "score_max": 9,
         "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": true,
+          "p3_lucro_crescendo": false,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": false,
@@ -26887,7 +26887,7 @@
       },
       "dcf": {
         "intrinsic_value": 2.69,
-        "margin_of_safety": -12.3,
+        "margin_of_safety": -8.2,
         "model": "MID_CYCLE_NOPAT_7Y_REAL",
         "lpa": 1.0,
         "lpa_recorrente": 1.0,
@@ -26897,7 +26897,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -15.48,
+        "g_implied_real_pct": -16.41,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -26963,7 +26963,7 @@
         "segment": "Material Rodoviário"
       },
       "ticker": "POMO3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "POMO4": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -32112,7 +32112,7 @@
     "SHUL4": {
       "archetype": "COMPOUNDERS_GERAL",
       "is_best": false,
-      "price_now": 3.99,
+      "price_now": 3.96,
       "price_min_6m": 4.43,
       "price_max_6m": 5.56,
       "avg_dividends_5y": 0.4378,
@@ -32122,15 +32122,15 @@
       "price_target_6pct": 5.42,
       "price_target_8pct": 4.06,
       "price_target_5pct": 6.5,
-      "dy_real": 8.15,
-      "dy_12m": 15.89,
+      "dy_real": 8.21,
+      "dy_12m": 16.01,
       "payout": 94.82,
       "payout_efetivo": 94.82,
       "payout_fcf": 441.2,
       "payout_divergencia": 346.4,
       "accumulation_score": 22.6,
-      "p_now_p_min": 0.9007,
-      "gain_pct_to_target": 35.84,
+      "p_now_p_min": 0.8939,
+      "gain_pct_to_target": 36.87,
       "rank": 18,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
@@ -32138,11 +32138,11 @@
       "current_year": {
         "status": "ATENCAO",
         "state": "DESACELERANDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -5.5,
-        "ebitda_ytd_yoy_pct": -12.1,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -21.4,
+        "ebitda_ytd_yoy_pct": -7.9,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -21.4
       },
       "weighted_score": {
         "score": 86.2,
@@ -32353,7 +32353,7 @@
       },
       "dcf": {
         "intrinsic_value": 3.79,
-        "margin_of_safety": -5.3,
+        "margin_of_safety": -4.5,
         "model": "DCF_CLEAN_SURPLUS_2S_REAL",
         "lpa": 0.76,
         "lpa_recorrente": 0.76,
@@ -32363,7 +32363,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -9.83,
+        "g_implied_real_pct": -9.99,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -32429,7 +32429,7 @@
         "segment": "Motores, Compressores e Outros"
       },
       "ticker": "SHUL4",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:18:37.052820"
     },
     "SLCE3": {
       "archetype": "CICLICAS_COMMODITIES",
@@ -33078,7 +33078,7 @@
     "TAEE3": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 12.95,
+      "price_now": 12.88,
       "price_min_6m": 12.55,
       "price_max_6m": 14.6,
       "avg_dividends_5y": 1.1829,
@@ -33088,15 +33088,15 @@
       "price_target_6pct": 21.53,
       "price_target_8pct": 16.15,
       "price_target_5pct": 25.84,
-      "dy_real": 9.98,
-      "dy_12m": 8.43,
+      "dy_real": 10.03,
+      "dy_12m": 8.48,
       "payout": 71.83,
       "payout_efetivo": 71.83,
       "payout_fcf": 76.3,
       "payout_divergencia": 4.5,
       "accumulation_score": 27.4,
-      "p_now_p_min": 1.0319,
-      "gain_pct_to_target": 66.25,
+      "p_now_p_min": 1.0263,
+      "gain_pct_to_target": 67.16,
       "rank": 16,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
@@ -33104,11 +33104,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -0.7,
-        "ebitda_ytd_yoy_pct": -1.8,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 5.9,
+        "ebitda_ytd_yoy_pct": 21.5,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 5.9
       },
       "weighted_score": {
         "score": 80.0,
@@ -33117,13 +33117,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 7,
+        "score": 8,
         "score_max": 9,
         "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": false,
+          "p3_lucro_crescendo": true,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": true,
@@ -33319,7 +33319,7 @@
       },
       "dcf": {
         "intrinsic_value": 12.65,
-        "margin_of_safety": -2.4,
+        "margin_of_safety": -1.8,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 1.52,
         "lpa_recorrente": 1.52,
@@ -33329,7 +33329,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 10.16,
+        "g_implied_real_pct": 10.12,
         "g_benchmark_real_pct": -11.45,
         "mode": "FCFF_EV",
         "clamped": null
@@ -33395,12 +33395,12 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "TAEE3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "TAEE4": {
       "archetype": "UTILITIES_CONCESSOES",
       "is_best": true,
-      "price_now": 13.08,
+      "price_now": 12.93,
       "price_min_6m": 12.74,
       "price_max_6m": 14.96,
       "avg_dividends_5y": 1.1829,
@@ -33410,15 +33410,15 @@
       "price_target_6pct": 21.53,
       "price_target_8pct": 16.15,
       "price_target_5pct": 25.84,
-      "dy_real": 9.88,
-      "dy_12m": 8.35,
+      "dy_real": 9.99,
+      "dy_12m": 8.44,
       "payout": 71.83,
       "payout_efetivo": 71.83,
       "payout_fcf": 76.3,
       "payout_divergencia": 4.5,
       "accumulation_score": 27.4,
-      "p_now_p_min": 1.0267,
-      "gain_pct_to_target": 64.6,
+      "p_now_p_min": 1.0149,
+      "gain_pct_to_target": 66.51,
       "rank": 16,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
@@ -33426,11 +33426,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -0.7,
-        "ebitda_ytd_yoy_pct": -1.8,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 5.9,
+        "ebitda_ytd_yoy_pct": 21.5,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 5.9
       },
       "weighted_score": {
         "score": 80.0,
@@ -33439,13 +33439,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 7,
+        "score": 8,
         "score_max": 9,
         "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": false,
+          "p3_lucro_crescendo": true,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": true,
@@ -33641,7 +33641,7 @@
       },
       "dcf": {
         "intrinsic_value": 14.24,
-        "margin_of_safety": 8.1,
+        "margin_of_safety": 9.2,
         "model": "REGULATORY_DDM_EV_EBITDA_BLEND",
         "lpa": 1.52,
         "lpa_recorrente": 1.52,
@@ -33651,7 +33651,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": 7.32,
+        "g_implied_real_pct": 7.04,
         "g_benchmark_real_pct": -11.45,
         "mode": "FCFF_EV",
         "clamped": null
@@ -33717,7 +33717,7 @@
         "segment": "Energia Elétrica"
       },
       "ticker": "TAEE4",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "TFCO4": {
       "archetype": "COMPOUNDERS_GERAL",
@@ -34040,7 +34040,7 @@
     "TGMA3": {
       "archetype": "COMPOUNDERS_GERAL",
       "is_best": false,
-      "price_now": 30.86,
+      "price_now": 30.85,
       "price_min_6m": 26.95,
       "price_max_6m": 40.89,
       "avg_dividends_5y": 2.7433,
@@ -34050,15 +34050,15 @@
       "price_target_6pct": 32.53,
       "price_target_8pct": 24.4,
       "price_target_5pct": 39.03,
-      "dy_real": 6.32,
-      "dy_12m": 12.44,
+      "dy_real": 6.33,
+      "dy_12m": 12.45,
       "payout": 106.37,
       "payout_efetivo": 106.37,
       "payout_fcf": 162.0,
       "payout_divergencia": 55.6,
       "accumulation_score": 53.2,
-      "p_now_p_min": 1.1451,
-      "gain_pct_to_target": 5.41,
+      "p_now_p_min": 1.1447,
+      "gain_pct_to_target": 5.45,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA",
@@ -34066,11 +34066,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -2.0,
-        "ebitda_ytd_yoy_pct": -1.5,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": 46.5,
+        "ebitda_ytd_yoy_pct": 8.2,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": 46.5
       },
       "weighted_score": {
         "score": 85.0,
@@ -34079,13 +34079,13 @@
         "max_points": 40.0
       },
       "piotroski": {
-        "score": 8,
+        "score": 9,
         "score_max": 9,
         "label": "FORTE",
         "flags": {
           "p1_lucro_positivo": true,
           "p2_ebit_positivo": true,
-          "p3_lucro_crescendo": false,
+          "p3_lucro_crescendo": true,
           "p4_baixa_alavancagem": true,
           "p5_liq_corrente": true,
           "p6_passivo_ativo": true,
@@ -34281,7 +34281,7 @@
       },
       "dcf": {
         "intrinsic_value": 29.12,
-        "margin_of_safety": -6.0,
+        "margin_of_safety": -5.9,
         "model": "DCF_CLEAN_SURPLUS_2S_REAL",
         "lpa": 3.61,
         "lpa_recorrente": 3.61,
@@ -34291,7 +34291,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -0.67,
+        "g_implied_real_pct": -0.68,
         "g_benchmark_real_pct": 6.5,
         "mode": "FCFE",
         "clamped": null
@@ -34357,7 +34357,7 @@
         "segment": "Transporte Rodoviário"
       },
       "ticker": "TGMA3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     },
     "TIMS3": {
       "archetype": "UTILITIES_CONCESSOES",
@@ -38846,7 +38846,7 @@
     "WIZC3": {
       "archetype": "FIN_FEE_HOLDING",
       "is_best": true,
-      "price_now": 6.4,
+      "price_now": 6.32,
       "price_min_6m": 7.33,
       "price_max_6m": 10.01,
       "avg_dividends_5y": 0.4625,
@@ -38856,15 +38856,15 @@
       "price_target_6pct": 9.66,
       "price_target_8pct": 7.25,
       "price_target_5pct": 11.6,
-      "dy_real": 9.06,
-      "dy_12m": 9.82,
+      "dy_real": 9.18,
+      "dy_12m": 9.95,
       "payout": 51.96,
       "payout_efetivo": 51.96,
       "payout_fcf": 20.9,
       "payout_divergencia": 31.1,
       "accumulation_score": 39.5,
-      "p_now_p_min": 0.8731,
-      "gain_pct_to_target": 50.94,
+      "p_now_p_min": 0.8622,
+      "gain_pct_to_target": 52.85,
       "rank": 17,
       "rank_max": 21,
       "zone": "COMPRA_FORTE",
@@ -38872,11 +38872,11 @@
       "current_year": {
         "status": "FORTE",
         "state": "EXPANDINDO",
-        "period_label": "TTM vs 2025",
-        "lucro_ytd_yoy_pct": -3.1,
-        "ebitda_ytd_yoy_pct": -21.1,
-        "last_quarter_label": null,
-        "last_quarter_yoy_pct": null
+        "period_label": "3T26",
+        "lucro_ytd_yoy_pct": -2.3,
+        "ebitda_ytd_yoy_pct": null,
+        "last_quarter_label": "3T26",
+        "last_quarter_yoy_pct": -2.3
       },
       "weighted_score": {
         "score": 83.8,
@@ -39087,7 +39087,7 @@
       },
       "dcf": {
         "intrinsic_value": 10.24,
-        "margin_of_safety": 37.5,
+        "margin_of_safety": 38.3,
         "model": "DDM_FCFE_2S_REAL",
         "lpa": 1.21,
         "lpa_recorrente": 1.21,
@@ -39097,7 +39097,7 @@
         "fcf_penalty": 1.0
       },
       "reverse_dcf": {
-        "g_implied_real_pct": -8.92,
+        "g_implied_real_pct": -9.18,
         "g_benchmark_real_pct": -4.76,
         "mode": "FCFE",
         "clamped": null
@@ -39163,8 +39163,8 @@
         "segment": "Corretoras de Seguros"
       },
       "ticker": "WIZC3",
-      "last_updated": "2026-12-21T17:48:11.701049"
+      "last_updated": "2026-12-22T19:49:50.605585"
     }
   },
-  "last_updated": "2026-12-21T17:48:11.701049"
+  "last_updated": "2026-12-22T19:49:50.605585"
 }
